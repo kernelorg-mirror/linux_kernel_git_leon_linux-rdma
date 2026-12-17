@@ -30,6 +30,7 @@ obj-$(CONFIG_ACPI) += physical_location.o
 obj-y			+= test/
 
 ccflags-$(CONFIG_DEBUG_DRIVER) := -DDEBUG
+CFLAGS_dd.o += -DALLOW_DEVICE_DRIVER_ATTACH_UNRESTRICTED
 
 # define_trace.h needs to know how to find our header
 CFLAGS_trace.o		:= -I$(src)
