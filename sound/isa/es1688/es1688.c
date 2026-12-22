@@ -228,9 +228,12 @@ static struct isa_driver snd_es1688_driver = {
 	}
 };
 
-static int snd_es968_pnp_is_probed;
-
 #ifdef CONFIG_PNP
+static int pnp_slot __ro_after_init = -1;
+static bool pnp_registered __ro_after_init;
+static bool isa_registered __ro_after_init;
+static bool snd_es968_pnp_is_probed;
+
 static int snd_card_es968_pnp(struct snd_card *card, unsigned int n,
 			      struct pnp_card_link *pcard,
 			      const struct pnp_card_device_id *pid)
@@ -260,38 +263,31 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 				const struct pnp_card_device_id *pid)
 {
 	struct snd_card *card __free(snd_card_free) = NULL;
-	static unsigned int dev;
 	int error;
 
-	if (snd_es968_pnp_is_probed)
+	if (READ_ONCE(snd_es968_pnp_is_probed))
 		return -EBUSY;
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev == SNDRV_CARDS)
-		return -ENODEV;
 
 	error = snd_devm_card_new(pcard->dev,
-				  index[dev], id[dev], THIS_MODULE,
+				  index[pnp_slot], id[pnp_slot], THIS_MODULE,
 				  sizeof(struct snd_es1688), &card);
 	if (error < 0)
 		return error;
 
-	error = snd_card_es968_pnp(card, dev, pcard, pid);
+	error = snd_card_es968_pnp(card, pnp_slot, pcard, pid);
 	if (error < 0)
 		return error;
-	error = snd_es1688_probe(card, dev);
+	error = snd_es1688_probe(card, pnp_slot);
 	if (error < 0)
 		return error;
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	snd_es968_pnp_is_probed = 1;
+	WRITE_ONCE(snd_es968_pnp_is_probed, true);
 	return 0;
 }
 
 static void snd_es968_pnp_remove(struct pnp_card_link *pcard)
 {
-	snd_es968_pnp_is_probed = 0;
+	WRITE_ONCE(snd_es968_pnp_is_probed, false);
 }
 
 #ifdef CONFIG_PM
@@ -330,24 +326,44 @@ static struct pnp_card_driver es968_pnpc_driver = {
 
 static int __init alsa_card_es1688_init(void)
 {
+	int err;
 #ifdef CONFIG_PNP
-	pnp_register_card_driver(&es968_pnpc_driver);
-	if (snd_es968_pnp_is_probed)
-		return 0;
-	pnp_unregister_card_driver(&es968_pnpc_driver);
+	bool use_isa = false;
+	unsigned int i;
+
+	for (i = 0; i < SNDRV_CARDS; i++) {
+		if (!enable[i])
+			continue;
+		if (!isapnp[i])
+			use_isa = true;
+		else if (pnp_slot < 0)
+			pnp_slot = i;
+	}
+	if (pnp_slot >= 0 && !pnp_register_card_driver(&es968_pnpc_driver)) {
+		pnp_registered = pnp_card_driver_active(&es968_pnpc_driver);
+		if (!pnp_registered)
+			pnp_unregister_card_driver(&es968_pnpc_driver);
+		else if (!use_isa)
+			return 0;
+	}
 #endif
-	return isa_register_driver(&snd_es1688_driver, SNDRV_CARDS);
+	err = isa_register_driver(&snd_es1688_driver, SNDRV_CARDS);
+#ifdef CONFIG_PNP
+	isa_registered = !err;
+	if (pnp_registered)
+		return 0;
+#endif
+	return err;
 }
 
 static void __exit alsa_card_es1688_exit(void)
 {
-	if (!snd_es968_pnp_is_probed) {
-		isa_unregister_driver(&snd_es1688_driver);
-		return;
-	}
 #ifdef CONFIG_PNP
-	pnp_unregister_card_driver(&es968_pnpc_driver);
+	if (pnp_registered)
+		pnp_unregister_card_driver(&es968_pnpc_driver);
+	if (isa_registered)
 #endif
+		isa_unregister_driver(&snd_es1688_driver);
 }
 
 module_init(alsa_card_es1688_init);
