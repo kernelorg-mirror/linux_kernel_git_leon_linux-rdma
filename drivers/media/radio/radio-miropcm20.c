@@ -432,6 +432,14 @@ static const struct v4l2_ctrl_ops pcm20_ctrl_ops = {
 	.s_ctrl = pcm20_s_ctrl,
 };
 
+static void pcm20_device_release(struct v4l2_device *v4l2_dev)
+{
+	struct pcm20 *dev = container_of(v4l2_dev, struct pcm20, v4l2_dev);
+
+	v4l2_ctrl_handler_free(&dev->ctrl_handler);
+	v4l2_device_unregister(v4l2_dev);
+}
+
 static int __init pcm20_init(void)
 {
 	struct pcm20 *dev = &pcm20_card;
@@ -445,13 +453,14 @@ static int __init pcm20_init(void)
 			 "you must load the snd-miro driver first!\n");
 		return -ENODEV;
 	}
+	v4l2_dev->release = pcm20_device_release;
 	strscpy(v4l2_dev->name, "radio-miropcm20", sizeof(v4l2_dev->name));
 	mutex_init(&dev->lock);
 
 	res = v4l2_device_register(NULL, v4l2_dev);
 	if (res < 0) {
 		v4l2_err(v4l2_dev, "could not register v4l2_device\n");
-		return -EINVAL;
+		return res;
 	}
 
 	hdl = &dev->ctrl_handler;
@@ -474,7 +483,7 @@ static int __init pcm20_init(void)
 	if (hdl->error) {
 		res = hdl->error;
 		v4l2_err(v4l2_dev, "Could not register control\n");
-		goto err_hdl;
+		goto err_put;
 	}
 	strscpy(dev->vdev.name, v4l2_dev->name, sizeof(dev->vdev.name));
 	dev->vdev.v4l2_dev = v4l2_dev;
@@ -489,15 +498,15 @@ static int __init pcm20_init(void)
 			dev->audmode == V4L2_TUNER_MODE_MONO, -1);
 	pcm20_setfreq(dev, dev->freq);
 
-	if (video_register_device(&dev->vdev, VFL_TYPE_RADIO, radio_nr) < 0)
-		goto err_hdl;
+	res = video_register_device(&dev->vdev, VFL_TYPE_RADIO, radio_nr);
+	if (res < 0)
+		goto err_put;
 
 	v4l2_info(v4l2_dev, "Mirosound PCM20 Radio tuner\n");
 	return 0;
-err_hdl:
-	v4l2_ctrl_handler_free(hdl);
-	v4l2_device_unregister(v4l2_dev);
-	return -EINVAL;
+err_put:
+	v4l2_device_put(v4l2_dev);
+	return res;
 }
 
 MODULE_AUTHOR("Ruurd Reitsma, Krzysztof Helt");
@@ -516,8 +525,7 @@ static void __exit pcm20_cleanup(void)
 		}
 		snd_aci_cmd(dev->aci, ACI_SET_TUNERMUTE, 1, -1);
 	}
-	v4l2_ctrl_handler_free(&dev->ctrl_handler);
-	v4l2_device_unregister(&dev->v4l2_dev);
+	v4l2_device_put(&dev->v4l2_dev);
 }
 
 module_init(pcm20_init);
