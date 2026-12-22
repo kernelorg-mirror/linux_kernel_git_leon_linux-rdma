@@ -58,6 +58,8 @@ enum probe_type {
  * @mod_name:	Used for built-in modules.
  * @support_driver_override: driver_override only works if this is true.
  * @suppress_bind_attrs: Disables bind/unbind via sysfs.
+ * @defer_probe_trigger: A containing driver will trigger deferred probes when
+ *	its probe completes. Used for devices bound in the containing probe.
  * @probe_type:	Type of the probe (synchronous or asynchronous) to use.
  * @of_match_table: The open firmware table.
  * @acpi_match_table: The ACPI match table.
@@ -107,6 +109,7 @@ struct device_driver {
 
 	bool support_driver_override;
 	bool suppress_bind_attrs;	/* disables bind/unbind via sysfs */
+	bool defer_probe_trigger;
 	enum probe_type probe_type;
 
 	const struct of_device_id	*of_match_table;
