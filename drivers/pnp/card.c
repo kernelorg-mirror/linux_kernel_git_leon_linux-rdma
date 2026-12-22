@@ -296,21 +296,24 @@ int pnp_add_card_device(struct pnp_card *card, struct pnp_dev *dev)
 }
 
 /**
- * pnp_request_card_device - Searches for a PnP device under the specified card
+ * pnp_request_card_device_err - Claim a logical device on a PnP card
  * @clink: pointer to the card link, cannot be NULL
  * @id: pointer to a PnP ID structure that explains the rules for finding the device
- * @from: Starting place to search from. If NULL it will start from the beginning.
+ * @from: Previous device, or NULL to search from the beginning.
+ *
+ * Return: The device on success, or an error pointer on failure.
  */
-struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
-					const char *id, struct pnp_dev *from)
+struct pnp_dev *pnp_request_card_device_err(struct pnp_card_link *clink,
+					    const char *id, struct pnp_dev *from)
 {
 	struct list_head *pos;
 	struct pnp_dev *dev;
 	struct pnp_card_driver *drv;
 	struct pnp_card *card;
+	int ret;
 
 	if (!clink || !id)
-		return NULL;
+		return ERR_PTR(-EINVAL);
 
 	card = clink->card;
 	drv = clink->driver;
@@ -318,7 +321,7 @@ struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
 		pos = card->devices.next;
 	} else {
 		if (from->card != card)
-			return NULL;
+			return ERR_PTR(-EINVAL);
 		pos = from->card_list.next;
 	}
 	while (pos != &card->devices) {
@@ -328,14 +331,16 @@ struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
 		pos = pos->next;
 	}
 
-	return NULL;
+	return ERR_PTR(-ENODEV);
 
 found:
 	dev->card_link = clink;
 	dev->dev.driver = &drv->link.driver;
-	if (pnp_bus_type.probe(&dev->dev))
+	ret = pnp_bus_type.probe(&dev->dev);
+	if (ret)
 		goto err_out;
-	if (device_bind_driver(&dev->dev))
+	ret = device_bind_driver(&dev->dev);
+	if (ret)
 		goto err_out;
 
 	return dev;
@@ -343,7 +348,16 @@ found:
 err_out:
 	dev->dev.driver = NULL;
 	dev->card_link = NULL;
-	return NULL;
+	return ERR_PTR(ret);
+}
+EXPORT_SYMBOL_GPL(pnp_request_card_device_err);
+
+struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
+					const char *id, struct pnp_dev *from)
+{
+	struct pnp_dev *dev = pnp_request_card_device_err(clink, id, from);
+
+	return IS_ERR(dev) ? NULL : dev;
 }
 EXPORT_SYMBOL(pnp_request_card_device);
 

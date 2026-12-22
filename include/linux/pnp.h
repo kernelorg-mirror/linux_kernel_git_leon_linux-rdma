@@ -447,6 +447,8 @@ extern int pnp_platform_devices;
 /* multidevice card support */
 struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
 					const char *id, struct pnp_dev *from);
+struct pnp_dev *pnp_request_card_device_err(struct pnp_card_link *clink,
+					    const char *id, struct pnp_dev *from);
 void pnp_release_card_device(struct pnp_dev *dev);
 int pnp_register_card_driver(struct pnp_card_driver *drv);
 void pnp_unregister_card_driver(struct pnp_card_driver *drv);
@@ -480,6 +482,12 @@ static inline void pnp_device_detach(struct pnp_dev *pnp_dev) { }
 
 /* multidevice card support */
 static inline struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink, const char *id, struct pnp_dev *from) { return NULL; }
+static inline struct pnp_dev *
+pnp_request_card_device_err(struct pnp_card_link *clink, const char *id,
+			    struct pnp_dev *from)
+{
+	return ERR_PTR(-ENODEV);
+}
 static inline void pnp_release_card_device(struct pnp_dev *dev) { }
 static inline int pnp_register_card_driver(struct pnp_card_driver *drv) { return -ENODEV; }
 static inline void pnp_unregister_card_driver(struct pnp_card_driver *drv) { }
