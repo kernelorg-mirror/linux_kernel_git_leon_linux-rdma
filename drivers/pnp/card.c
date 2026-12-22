@@ -14,7 +14,7 @@
 #include "base.h"
 
 LIST_HEAD(pnp_cards);
-static LIST_HEAD(pnp_card_drivers);
+static DEFINE_KLIST(pnp_card_drivers, NULL, NULL);
 
 static const struct pnp_card_device_id *match_card(struct pnp_card_driver *drv,
 						   struct pnp_card *card)
@@ -25,6 +25,7 @@ static const struct pnp_card_device_id *match_card(struct pnp_card_driver *drv,
 		if (compare_pnp_id(card->id, drv_id->id)) {
 			int i = 0;
 
+			wait_for_completion(&card->devices_registered);
 			for (;;) {
 				int found;
 				struct pnp_dev *dev;
@@ -80,6 +81,7 @@ static int card_probe(struct pnp_card *card, struct pnp_card_driver *drv)
 	if (!id)
 		return 0;
 
+	guard(mutex)(&card->probe_mutex);
 	clink = kzalloc_obj(*clink);
 	if (!clink)
 		return 0;
@@ -98,6 +100,32 @@ static int card_probe(struct pnp_card *card, struct pnp_card_driver *drv)
 	}
 	kfree(clink);
 	return 0;
+}
+
+/*
+ * A publisher that finds a scan in progress leaves its card to that scan.
+ * Release matches_lock under pnp_lock so a publication cannot be missed.
+ */
+static void card_probe_new(struct pnp_card_driver *drv)
+	__releases(&drv->matches_lock)
+{
+	lockdep_assert_held(&drv->matches_lock);
+	mutex_lock(&pnp_lock);
+	do {
+		struct list_head *last = pnp_cards.prev;
+
+		mutex_unlock(&pnp_lock);
+		while (drv->last_card != last) {
+			struct pnp_card *card;
+
+			drv->last_card = drv->last_card->next;
+			card = global_to_pnp_card(drv->last_card);
+			card_probe(card, drv);
+		}
+		mutex_lock(&pnp_lock);
+	} while (drv->last_card != pnp_cards.prev);
+	mutex_unlock(&drv->matches_lock);
+	mutex_unlock(&pnp_lock);
 }
 
 /**
@@ -234,9 +262,13 @@ err_name:
  */
 int pnp_add_card(struct pnp_card *card)
 {
-	int error;
 	struct list_head *pos, *temp;
+	struct klist_iter iter;
+	struct klist_node *node;
+	int error;
 
+	init_completion(&card->devices_registered);
+	mutex_init(&card->probe_mutex);
 	card->dev.bus = NULL;
 	card->dev.release = &pnp_release_card;
 	error = device_register(&card->dev);
@@ -247,14 +279,12 @@ int pnp_add_card(struct pnp_card *card)
 	}
 
 	pnp_interface_attach_card(card);
+
 	mutex_lock(&pnp_lock);
 	list_add_tail(&card->global_list, &pnp_cards);
 	list_add_tail(&card->protocol_list, &card->protocol->cards);
 	mutex_unlock(&pnp_lock);
 
-	/* we wait until now to add devices in order to ensure the drivers
-	 * will be able to use all of the related devices on the card
-	 * without waiting an unreasonable length of time */
 	list_for_each_safe(pos, temp, &card->devices) {
 		struct pnp_dev *dev = card_to_pnp_dev(pos);
 		error = __pnp_add_device(dev);
@@ -267,13 +297,20 @@ int pnp_add_card(struct pnp_card *card)
 		}
 	}
 
-	/* match with card drivers */
-	list_for_each_safe(pos, temp, &pnp_card_drivers) {
-		struct pnp_card_driver *drv =
-		    list_entry(pos, struct pnp_card_driver,
-			       global_list);
-		card_probe(card, drv);
+	complete_all(&card->devices_registered);
+
+	klist_iter_init(&pnp_card_drivers, &iter);
+	while ((node = klist_next(&iter))) {
+		struct pnp_card_driver *drv;
+
+		drv = container_of(node, struct pnp_card_driver, node);
+		if (!drv->probe || !match_card(drv, card))
+			continue;
+		if (mutex_trylock(&drv->matches_lock))
+			card_probe_new(drv);
 	}
+	klist_iter_exit(&iter);
+
 	return 0;
 }
 
@@ -406,8 +443,8 @@ static int card_resume(struct pnp_dev *dev)
 int pnp_register_card_driver(struct pnp_card_driver *drv)
 {
 	int error;
-	struct list_head *pos, *temp;
 
+	mutex_init(&drv->matches_lock);
 	drv->link.name = drv->name;
 	drv->link.id_table = NULL;	/* this will disable auto matching */
 	drv->link.flags = drv->flags;
@@ -420,15 +457,11 @@ int pnp_register_card_driver(struct pnp_card_driver *drv)
 	if (error < 0)
 		return error;
 
-	mutex_lock(&pnp_lock);
-	list_add_tail(&drv->global_list, &pnp_card_drivers);
-	mutex_unlock(&pnp_lock);
+	mutex_lock(&drv->matches_lock);
+	drv->last_card = &pnp_cards;
+	klist_add_tail(&drv->node, &pnp_card_drivers);
+	card_probe_new(drv);
 
-	list_for_each_safe(pos, temp, &pnp_cards) {
-		struct pnp_card *card =
-		    list_entry(pos, struct pnp_card, global_list);
-		card_probe(card, drv);
-	}
 	return 0;
 }
 EXPORT_SYMBOL(pnp_register_card_driver);
@@ -439,9 +472,9 @@ EXPORT_SYMBOL(pnp_register_card_driver);
  */
 void pnp_unregister_card_driver(struct pnp_card_driver *drv)
 {
-	mutex_lock(&pnp_lock);
-	list_del(&drv->global_list);
-	mutex_unlock(&pnp_lock);
+	klist_remove(&drv->node);
+	scoped_guard(mutex, &drv->matches_lock)
+		drv->last_card = NULL;
 	pnp_unregister_driver(&drv->link);
 }
 EXPORT_SYMBOL(pnp_unregister_card_driver);

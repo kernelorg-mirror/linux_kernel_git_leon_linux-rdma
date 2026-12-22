@@ -9,7 +9,9 @@
 #ifndef _LINUX_PNP_H
 #define _LINUX_PNP_H
 
+#include <linux/completion.h>
 #include <linux/device.h>
+#include <linux/klist.h>
 #include <linux/list.h>
 #include <linux/errno.h>
 #include <linux/device-id/pnp.h>
@@ -205,6 +207,8 @@ struct pnp_card {
 	struct list_head global_list;	/* node in global list of cards */
 	struct list_head protocol_list;	/* node in protocol's list of cards */
 	struct list_head devices;	/* devices attached to the card */
+	struct completion devices_registered;
+	struct mutex probe_mutex;
 
 	struct pnp_protocol *protocol;
 	struct pnp_id *id;		/* contains supported EISA IDs */
@@ -387,7 +391,9 @@ struct pnp_driver {
 #define	to_pnp_driver(drv) container_of_const(drv, struct pnp_driver, driver)
 
 struct pnp_card_driver {
-	struct list_head global_list;
+	struct klist_node node;
+	struct list_head *last_card;
+	struct mutex matches_lock;
 	char *name;
 	const struct pnp_card_device_id *id_table;
 	unsigned int flags;
