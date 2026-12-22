@@ -665,7 +665,7 @@ static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 				  const struct pnp_card_device_id *pid)
 {
 	static int dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int res;
 
 	for ( ; dev < SNDRV_CARDS; dev++) {
@@ -686,7 +686,7 @@ static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 	res = snd_cmi8330_probe(card, dev);
 	if (res < 0)
 		return res;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	dev++;
 	return 0;
 }

@@ -259,7 +259,7 @@ static int snd_card_es968_pnp(struct snd_card *card, unsigned int n,
 static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 				const struct pnp_card_device_id *pid)
 {
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	static unsigned int dev;
 	int error;
 
@@ -284,7 +284,7 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 	error = snd_es1688_probe(card, dev);
 	if (error < 0)
 		return error;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	snd_es968_pnp_is_probed = 1;
 	return 0;
 }

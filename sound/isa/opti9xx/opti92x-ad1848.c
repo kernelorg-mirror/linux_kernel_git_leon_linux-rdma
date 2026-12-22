@@ -1053,7 +1053,7 @@ static struct isa_driver snd_opti9xx_driver = {
 static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 				 const struct pnp_card_device_id *pid)
 {
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int error, hw;
 	struct snd_opti9xx *chip;
 
@@ -1093,7 +1093,7 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 	error = snd_opti9xx_probe(card);
 	if (error < 0)
 		return error;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	snd_opti9xx_pnp_is_probed = 1;
 	return 0;
 }

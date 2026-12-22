@@ -1266,7 +1266,7 @@ static int sscape_pnp_detect(struct pnp_card_link *pcard,
 {
 	static int idx = 0;
 	struct pnp_dev *dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	struct soundscape *sscape;
 	int ret;
 
@@ -1339,7 +1339,7 @@ static int sscape_pnp_detect(struct pnp_card_link *pcard,
 		return ret;
 	}
 
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	++idx;
 	return 0;
 }

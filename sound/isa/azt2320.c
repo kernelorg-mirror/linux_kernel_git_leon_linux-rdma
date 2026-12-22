@@ -162,7 +162,7 @@ static int snd_card_azt2320_probe(int dev,
 				  const struct pnp_card_device_id *pid)
 {
 	int error;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	struct snd_card_azt2320 *acard;
 	struct snd_wss *chip;
 	struct snd_opl3 *opl3;
@@ -230,7 +230,7 @@ static int snd_card_azt2320_probe(int dev,
 	error = snd_card_register(card);
 	if (error < 0)
 		return error;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	return 0;
 }
 

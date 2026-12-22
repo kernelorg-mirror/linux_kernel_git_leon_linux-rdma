@@ -950,7 +950,7 @@ static int snd_interwave_pnp_detect(struct pnp_card_link *pcard,
 				    const struct pnp_card_device_id *pid)
 {
 	static int dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	struct snd_gus_card *gus;
 	int res;
 
@@ -974,7 +974,7 @@ static int snd_interwave_pnp_detect(struct pnp_card_link *pcard,
 	res = snd_interwave_probe(card, dev, gus);
 	if (res < 0)
 		return res;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	dev++;
 	return 0;
 }

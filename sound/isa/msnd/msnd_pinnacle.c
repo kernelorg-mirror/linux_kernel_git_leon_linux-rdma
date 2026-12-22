@@ -1094,7 +1094,7 @@ static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 	static int idx;
 	struct pnp_dev *pnp_dev;
 	struct pnp_dev *mpu_dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	struct snd_msnd *chip;
 	int ret;
 
@@ -1183,7 +1183,7 @@ static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 		return ret;
 	}
 
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	++idx;
 	return 0;
 }

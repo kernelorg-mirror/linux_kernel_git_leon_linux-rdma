@@ -1774,7 +1774,7 @@ static int snd_card_miro_pnp(struct snd_miro *chip,
 static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 			      const struct pnp_card_device_id *pid)
 {
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int err;
 	struct snd_miro *miro;
 
@@ -1808,7 +1808,7 @@ static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 	err = snd_miro_probe(card);
 	if (err < 0)
 		return err;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	snd_miro_pnp_is_probed = 1;
 	return 0;
 }
