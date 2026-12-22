@@ -239,9 +239,9 @@ static int snd_card_es968_pnp(struct snd_card *card, unsigned int n,
 	struct pnp_dev *pdev;
 	int error;
 
-	pdev = pnp_request_card_device(pcard, pid->devs[0].id, NULL);
-	if (pdev == NULL)
-		return -ENODEV;
+	pdev = pnp_request_card_device_err(pcard, pid->devs[0].id, NULL);
+	if (IS_ERR(pdev))
+		return PTR_ERR(pdev);
 
 	error = pnp_activate_dev(pdev);
 	if (error < 0) {

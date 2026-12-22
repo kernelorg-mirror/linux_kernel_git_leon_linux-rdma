@@ -95,9 +95,9 @@ snd_wavefront_pnp (int dev, snd_wavefront_card_t *acard, struct pnp_card_link *c
 
 	/* CS4232 chip (aka "windows sound system") is logical device 0 */
 
-	acard->wss = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->wss == NULL)
-		return -EBUSY;
+	acard->wss = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(acard->wss))
+		return PTR_ERR(acard->wss);
 
 	/* there is a game port at logical device 1, but we ignore it completely */
 
@@ -111,16 +111,17 @@ snd_wavefront_pnp (int dev, snd_wavefront_card_t *acard, struct pnp_card_link *c
 	*/
 
 	if (use_cs4232_midi[dev]) {
-		acard->mpu = pnp_request_card_device(card, id->devs[2].id, NULL);
-		if (acard->mpu == NULL)
-			return -EBUSY;
+		acard->mpu = pnp_request_card_device_err(card, id->devs[2].id,
+							 NULL);
+		if (IS_ERR(acard->mpu))
+			return PTR_ERR(acard->mpu);
 	}
 
 	/* The ICS2115 synth is logical device 4 */
 
-	acard->synth = pnp_request_card_device(card, id->devs[3].id, NULL);
-	if (acard->synth == NULL)
-		return -EBUSY;
+	acard->synth = pnp_request_card_device_err(card, id->devs[3].id, NULL);
+	if (IS_ERR(acard->synth))
+		return PTR_ERR(acard->synth);
 
 	/* PCM/FM initialization */
 
@@ -626,11 +627,12 @@ static int snd_wavefront_pnp_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 
-	if (snd_wavefront_pnp (dev, card->private_data, pcard, pid) < 0) {
-		if (cs4232_pcm_port[dev] == SNDRV_AUTO_PORT) {
-			dev_err(card->dev, "isapnp detection failed\n");
-			return -ENODEV;
-		}
+	res = snd_wavefront_pnp(dev, card->private_data, pcard, pid);
+	if (res == -EPROBE_DEFER)
+		return res;
+	if (res < 0 && cs4232_pcm_port[dev] == SNDRV_AUTO_PORT) {
+		dev_err(card->dev, "isapnp detection failed\n");
+		return -ENODEV;
 	}
 
 	res = snd_wavefront_probe(card, dev);

@@ -99,9 +99,9 @@ static int snd_card_als100_pnp(int dev, struct snd_card_als100 *acard,
 	struct pnp_dev *pdev;
 	int err;
 
-	acard->dev = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->dev == NULL)
-		return -ENODEV;
+	acard->dev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(acard->dev))
+		return PTR_ERR(acard->dev);
 
 	acard->devmpu = pnp_request_card_device(card, id->devs[1].id, acard->dev);
 	acard->devopl = pnp_request_card_device(card, id->devs[2].id, acard->dev);

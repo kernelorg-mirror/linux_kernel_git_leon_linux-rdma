@@ -570,14 +570,14 @@ static int snd_interwave_pnp(int dev, struct snd_interwave *iwcard,
 	struct pnp_dev *pdev;
 	int err;
 
-	iwcard->dev = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (iwcard->dev == NULL)
-		return -EBUSY;
+	iwcard->dev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(iwcard->dev))
+		return PTR_ERR(iwcard->dev);
 
 #ifdef SNDRV_STB
-	iwcard->devtc = pnp_request_card_device(card, id->devs[1].id, NULL);
-	if (iwcard->devtc == NULL)
-		return -EBUSY;
+	iwcard->devtc = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (IS_ERR(iwcard->devtc))
+		return PTR_ERR(iwcard->devtc);
 #endif
 	/* Synth & Codec initialization */
 	pdev = iwcard->dev;

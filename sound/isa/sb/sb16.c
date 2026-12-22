@@ -230,9 +230,9 @@ static int snd_card_sb16_pnp(int dev, struct snd_card_sb16 *acard,
 	struct pnp_dev *pdev;
 	int err;
 
-	acard->dev = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->dev == NULL)
-		return -ENODEV; 
+	acard->dev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(acard->dev))
+		return PTR_ERR(acard->dev);
 
 #ifdef SNDRV_SBAWE_EMU8000
 	acard->devwt = pnp_request_card_device(card, id->devs[1].id, acard->dev);

@@ -325,17 +325,17 @@ static int snd_cmi8330_pnp(int dev, struct snd_cmi8330 *acard,
 	/* CMI8329 has a device with ID A@@0001, CMI8330 does not */
 	acard->type = (id->devs[3].id[0]) ? CMI8329 : CMI8330;
 
-	acard->cap = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->cap == NULL)
-		return -EBUSY;
+	acard->cap = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(acard->cap))
+		return PTR_ERR(acard->cap);
 
-	acard->play = pnp_request_card_device(card, id->devs[1].id, NULL);
-	if (acard->play == NULL)
-		return -EBUSY;
+	acard->play = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (IS_ERR(acard->play))
+		return PTR_ERR(acard->play);
 
-	acard->mpu = pnp_request_card_device(card, id->devs[2].id, NULL);
-	if (acard->mpu == NULL)
-		return -EBUSY;
+	acard->mpu = pnp_request_card_device_err(card, id->devs[2].id, NULL);
+	if (IS_ERR(acard->mpu))
+		return PTR_ERR(acard->mpu);
 
 	pdev = acard->cap;
 
@@ -679,10 +679,8 @@ static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 	res = snd_cmi8330_pnp(dev, card->private_data, pcard, pid);
-	if (res < 0) {
-		dev_err(card->dev, "PnP detection failed\n");
-		return res;
-	}
+	if (res < 0)
+		return dev_err_probe(card->dev, res, "PnP detection failed\n");
 	res = snd_cmi8330_probe(card, dev);
 	if (res < 0)
 		return res;

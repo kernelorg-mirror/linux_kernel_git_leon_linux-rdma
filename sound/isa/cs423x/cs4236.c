@@ -273,16 +273,16 @@ static int snd_card_cs423x_pnpc(int dev, struct snd_card_cs4236 *acard,
 				struct pnp_card_link *card,
 				const struct pnp_card_device_id *id)
 {
-	acard->wss = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->wss == NULL)
-		return -EBUSY;
-	acard->ctrl = pnp_request_card_device(card, id->devs[1].id, NULL);
-	if (acard->ctrl == NULL)
-		return -EBUSY;
+	acard->wss = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(acard->wss))
+		return PTR_ERR(acard->wss);
+	acard->ctrl = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (IS_ERR(acard->ctrl))
+		return PTR_ERR(acard->ctrl);
 	if (id->devs[2].id[0]) {
-		acard->mpu = pnp_request_card_device(card, id->devs[2].id, NULL);
-		if (acard->mpu == NULL)
-			return -EBUSY;
+		acard->mpu = pnp_request_card_device_err(card, id->devs[2].id, NULL);
+		if (IS_ERR(acard->mpu))
+			return PTR_ERR(acard->mpu);
 	}
 
 	/* WSS initialization */
@@ -290,7 +290,7 @@ static int snd_card_cs423x_pnpc(int dev, struct snd_card_cs4236 *acard,
 		return -EBUSY;
 
 	/* CTRL initialization */
-	if (acard->ctrl && cport[dev] > 0) {
+	if (cport[dev] > 0) {
 		if (snd_cs423x_pnp_init_ctrl(dev, acard->ctrl) < 0)
 			return -EBUSY;
 	}
@@ -572,11 +572,8 @@ static int snd_cs423x_pnpc_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 	res = snd_card_cs423x_pnpc(dev, card->private_data, pcard, pid);
-	if (res < 0) {
-		dev_err(card->dev, "isapnp detection failed and probing for " IDENT
-		       " is not supported\n");
-		return res;
-	}
+	if (res < 0)
+		return dev_err_probe(card->dev, res, "ISA PnP detection failed\n");
 	res = snd_cs423x_probe(card, dev);
 	if (res < 0)
 		return res;

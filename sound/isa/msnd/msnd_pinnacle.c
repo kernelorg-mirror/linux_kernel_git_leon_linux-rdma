@@ -1108,13 +1108,13 @@ static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 	/*
 	 * Check that we still have room for another sound card ...
 	 */
-	pnp_dev = pnp_request_card_device(pcard, pid->devs[0].id, NULL);
-	if (!pnp_dev)
-		return -ENODEV;
+	pnp_dev = pnp_request_card_device_err(pcard, pid->devs[0].id, NULL);
+	if (IS_ERR(pnp_dev))
+		return PTR_ERR(pnp_dev);
 
-	mpu_dev = pnp_request_card_device(pcard, pid->devs[1].id, NULL);
-	if (!mpu_dev)
-		return -ENODEV;
+	mpu_dev = pnp_request_card_device_err(pcard, pid->devs[1].id, NULL);
+	if (IS_ERR(mpu_dev))
+		return PTR_ERR(mpu_dev);
 
 	if (!pnp_is_active(pnp_dev) && pnp_activate_dev(pnp_dev) < 0) {
 		dev_info(&pcard->card->dev, "msnd_pinnacle: device is inactive\n");

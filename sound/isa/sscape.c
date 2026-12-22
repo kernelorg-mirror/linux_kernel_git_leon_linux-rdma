@@ -1281,9 +1281,9 @@ static int sscape_pnp_detect(struct pnp_card_link *pcard,
 	/*
 	 * Check that we still have room for another sound card ...
 	 */
-	dev = pnp_request_card_device(pcard, pid->devs[0].id, NULL);
-	if (!dev)
-		return -ENODEV;
+	dev = pnp_request_card_device_err(pcard, pid->devs[0].id, NULL);
+	if (IS_ERR(dev))
+		return PTR_ERR(dev);
 
 	if (!pnp_is_active(dev)) {
 		if (pnp_activate_dev(dev) < 0) {

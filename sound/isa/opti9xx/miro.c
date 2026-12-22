@@ -1719,17 +1719,17 @@ static int snd_card_miro_pnp(struct snd_miro *chip,
 	struct pnp_dev *devmpu;
 	struct pnp_dev *devmc;
 
-	pdev = pnp_request_card_device(card, pid->devs[0].id, NULL);
-	if (pdev == NULL)
-		return -EBUSY;
+	pdev = pnp_request_card_device_err(card, pid->devs[0].id, NULL);
+	if (IS_ERR(pdev))
+		return PTR_ERR(pdev);
 
-	devmpu = pnp_request_card_device(card, pid->devs[1].id, NULL);
-	if (devmpu == NULL)
-		return -EBUSY;
+	devmpu = pnp_request_card_device_err(card, pid->devs[1].id, NULL);
+	if (IS_ERR(devmpu))
+		return PTR_ERR(devmpu);
 
-	devmc = pnp_request_card_device(card, pid->devs[2].id, NULL);
-	if (devmc == NULL)
-		return -EBUSY;
+	devmc = pnp_request_card_device_err(card, pid->devs[2].id, NULL);
+	if (IS_ERR(devmc))
+		return PTR_ERR(devmc);
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {

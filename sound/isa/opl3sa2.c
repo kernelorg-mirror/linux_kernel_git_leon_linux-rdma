@@ -768,12 +768,11 @@ static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 	int err;
 	struct snd_card *card __free(snd_card_free) = NULL;
 
-	pdev = pnp_request_card_device(pcard, id->devs[0].id, NULL);
-	if (pdev == NULL) {
-		dev_err(&pcard->card->dev, "can't get pnp device from id '%s'\n",
-			   id->devs[0].id);
-		return -EBUSY;
-	}
+	pdev = pnp_request_card_device_err(pcard, id->devs[0].id, NULL);
+	if (IS_ERR(pdev))
+		return dev_err_probe(pcard->dev, PTR_ERR(pdev),
+				     "can't get pnp device from id '%s'\n",
+				     id->devs[0].id);
 	for (; dev < SNDRV_CARDS; dev++) {
 		if (enable[dev] && isapnp[dev])
 			break;

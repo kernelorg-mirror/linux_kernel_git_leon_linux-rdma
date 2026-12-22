@@ -723,9 +723,15 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 	struct pnp_dev *devmc;
 #endif
 
-	pdev = pnp_request_card_device(card, pid->devs[0].id, NULL);
-	if (pdev == NULL)
-		return -EBUSY;
+	pdev = pnp_request_card_device_err(card, pid->devs[0].id, NULL);
+	if (IS_ERR(pdev))
+		return PTR_ERR(pdev);
+
+#ifndef OPTi93X
+	devmc = pnp_request_card_device_err(card, pid->devs[2].id, NULL);
+	if (IS_ERR(devmc))
+		return PTR_ERR(devmc);
+#endif
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {
@@ -740,10 +746,6 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 	   other at 0xe?c but it really is always at 0xe?e */
 	chip->mc_indir_index = (pnp_port_start(pdev, 3) & ~0xf) | 0xe;
 #else
-	devmc = pnp_request_card_device(card, pid->devs[2].id, NULL);
-	if (devmc == NULL)
-		return -EBUSY;
-
 	err = pnp_activate_dev(devmc);
 	if (err < 0) {
 		dev_err(chip->card->dev, "MC pnp configure failure: %d\n", err);
@@ -1068,6 +1070,8 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 	chip->card = card;
 
 	hw = snd_card_opti9xx_pnp(chip, pcard, pid);
+	if (hw < 0)
+		return hw;
 	switch (hw) {
 	case 0x0924:
 		hw = OPTi9XX_HW_82C924;

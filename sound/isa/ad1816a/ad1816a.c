@@ -79,9 +79,9 @@ static int snd_card_ad1816a_pnp(int dev, struct pnp_card_link *card,
 	struct pnp_dev *pdev;
 	int err;
 
-	pdev = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (pdev == NULL)
-		return -EBUSY;
+	pdev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(pdev))
+		return PTR_ERR(pdev);
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {

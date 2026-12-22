@@ -2024,13 +2024,13 @@ static int snd_audiodrive_pnpc(int dev, struct snd_es18xx *chip,
 			       struct pnp_card_link *card,
 			       const struct pnp_card_device_id *id)
 {
-	chip->dev = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (chip->dev == NULL)
-		return -EBUSY;
+	chip->dev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
+	if (IS_ERR(chip->dev))
+		return PTR_ERR(chip->dev);
 
-	chip->devc = pnp_request_card_device(card, id->devs[1].id, NULL);
-	if (chip->devc == NULL)
-		return -EBUSY;
+	chip->devc = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (IS_ERR(chip->devc))
+		return PTR_ERR(chip->devc);
 
 	/* Control port initialization */
 	if (pnp_activate_dev(chip->devc) < 0) {
