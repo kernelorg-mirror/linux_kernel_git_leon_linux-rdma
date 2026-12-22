@@ -49,6 +49,8 @@ struct fwnode_handle;
  *		consumers that are never bound to a driver, this function
  *		will never get called until they do.
  * @remove:	Called when a device removed from this bus.
+ * @unbound: Called with the device locked after driver resources are released
+ *		and supplier links marked DL_FLAG_AUTOREMOVE_CONSUMER are dropped.
  * @shutdown:	Called at shut-down time to quiesce the device.
  * @irq_get_affinity:	Get IRQ affinity mask for the device on this bus.
  *
@@ -90,6 +92,7 @@ struct bus_type {
 	int (*probe)(struct device *dev);
 	void (*sync_state)(struct device *dev);
 	void (*remove)(struct device *dev);
+	void (*unbound)(struct device *dev);
 	void (*shutdown)(struct device *dev);
 	const struct cpumask *(*irq_get_affinity)(struct device *dev,
 			unsigned int irq_vec);

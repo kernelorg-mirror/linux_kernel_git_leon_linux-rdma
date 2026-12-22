@@ -1393,6 +1393,8 @@ static void __device_release_driver(struct device *dev, struct device *parent,
 		klist_remove(&dev->p->knode_driver);
 		device_pm_check_callbacks(dev);
 
+		if (dev->bus && dev->bus->unbound)
+			dev->bus->unbound(dev);
 		bus_notify(dev, BUS_NOTIFY_UNBOUND_DRIVER);
 		kobject_uevent(&dev->kobj, KOBJ_UNBIND);
 	}
