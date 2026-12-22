@@ -76,6 +76,9 @@ static void __device_set_deferred_probe_reason(const struct device *dev, char *r
 	dev->p->deferred_probe_reason = reason;
 }
 
+/* Protected by deferred_probe_mutex while the worker drops the list entry. */
+static struct device *deferred_probe_current;
+
 /*
  * deferred_probe_work_func() - Retry probing devices in the active list.
  */
@@ -104,6 +107,7 @@ static void deferred_probe_work_func(struct work_struct *work)
 		list_del_init(&private->deferred_probe);
 
 		get_device(dev);
+		deferred_probe_current = dev;
 
 		__device_set_deferred_probe_reason(dev, NULL);
 
@@ -124,6 +128,7 @@ static void deferred_probe_work_func(struct work_struct *work)
 		dev_dbg(dev, "Retrying from deferred list\n");
 		bus_probe_device_deferred(dev);
 		mutex_lock(&deferred_probe_mutex);
+		deferred_probe_current = NULL;
 
 		put_device(dev);
 	}
@@ -153,6 +158,16 @@ void driver_deferred_probe_del(struct device *dev)
 		__device_set_deferred_probe_reason(dev, NULL);
 	}
 	mutex_unlock(&deferred_probe_mutex);
+}
+
+/**
+ * device_is_deferred - Is a device queued for or undergoing a deferred probe?
+ * @dev: Registered device to check.
+ */
+bool device_is_deferred(struct device *dev)
+{
+	guard(mutex)(&deferred_probe_mutex);
+	return deferred_probe_current == dev || !list_empty(&dev->p->deferred_probe);
 }
 
 static bool driver_deferred_probe_enable;

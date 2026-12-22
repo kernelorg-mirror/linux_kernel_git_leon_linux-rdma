@@ -1317,6 +1317,7 @@ void device_initial_probe(struct device *dev);
 int __must_check device_reprobe(struct device *dev);
 
 bool device_is_bound(struct device *dev);
+bool device_is_deferred(struct device *dev);
 
 /*
  * Easy functions for dynamically creating devices on the fly
