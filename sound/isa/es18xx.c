@@ -2281,7 +2281,7 @@ static int snd_audiodrive_pnpc_detect(struct pnp_card_link *pcard,
 	if (dev >= SNDRV_CARDS)
 		return -ENODEV;
 
-	res = snd_es18xx_card_new(&pcard->card->dev, dev, &card);
+	res = snd_es18xx_card_new(pcard->dev, dev, &card);
 	if (res < 0)
 		return res;
 

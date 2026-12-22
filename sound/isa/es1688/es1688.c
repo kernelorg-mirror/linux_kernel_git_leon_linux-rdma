@@ -272,7 +272,7 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 	if (dev == SNDRV_CARDS)
 		return -ENODEV;
 
-	error = snd_devm_card_new(&pcard->card->dev,
+	error = snd_devm_card_new(pcard->dev,
 				  index[dev], id[dev], THIS_MODULE,
 				  sizeof(struct snd_es1688), &card);
 	if (error < 0)

@@ -1130,8 +1130,7 @@ static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 	 * Create a new ALSA sound card entry, in anticipation
 	 * of detecting our hardware ...
 	 */
-	ret = snd_devm_card_new(&pcard->card->dev,
-				index[idx], id[idx], THIS_MODULE,
+	ret = snd_devm_card_new(pcard->dev, index[idx], id[idx], THIS_MODULE,
 				sizeof(struct snd_msnd), &card);
 	if (ret < 0)
 		return ret;

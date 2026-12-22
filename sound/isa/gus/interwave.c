@@ -961,7 +961,7 @@ static int snd_interwave_pnp_detect(struct pnp_card_link *pcard,
 	if (dev >= SNDRV_CARDS)
 		return -ENODEV;
 				
-	res = snd_interwave_card_new(&pcard->card->dev, dev, &card);
+	res = snd_interwave_card_new(pcard->dev, dev, &card);
 	if (res < 0)
 		return res;
 

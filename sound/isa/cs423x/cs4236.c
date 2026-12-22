@@ -568,7 +568,7 @@ static int snd_cs423x_pnpc_detect(struct pnp_card_link *pcard,
 	if (dev >= SNDRV_CARDS)
 		return -ENODEV;
 
-	res = snd_cs423x_card_new(&pcard->card->dev, dev, &card);
+	res = snd_cs423x_card_new(pcard->dev, dev, &card);
 	if (res < 0)
 		return res;
 	res = snd_card_cs423x_pnpc(dev, card->private_data, pcard, pid);

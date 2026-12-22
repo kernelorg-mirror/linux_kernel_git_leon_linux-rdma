@@ -675,7 +675,7 @@ static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 	if (dev >= SNDRV_CARDS)
 		return -ENODEV;
 			       
-	res = snd_cmi8330_card_new(&pcard->card->dev, dev, &card);
+	res = snd_cmi8330_card_new(pcard->dev, dev, &card);
 	if (res < 0)
 		return res;
 	res = snd_cmi8330_pnp(dev, card->private_data, pcard, pid);

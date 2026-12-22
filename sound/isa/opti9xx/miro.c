@@ -1782,7 +1782,7 @@ static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 		return -EBUSY;
 	if (!isapnp)
 		return -ENODEV;
-	err = snd_devm_card_new(&pcard->card->dev, index, id, THIS_MODULE,
+	err = snd_devm_card_new(pcard->dev, index, id, THIS_MODULE,
 				sizeof(struct snd_miro), &card);
 	if (err < 0)
 		return err;

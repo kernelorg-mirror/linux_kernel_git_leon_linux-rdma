@@ -168,7 +168,7 @@ static int snd_card_als100_probe(int dev,
 	struct snd_card_als100 *acard;
 	struct snd_opl3 *opl3;
 
-	error = snd_devm_card_new(&pcard->card->dev,
+	error = snd_devm_card_new(pcard->dev,
 				  index[dev], id[dev], THIS_MODULE,
 				  sizeof(struct snd_card_als100), &card);
 	if (error < 0)

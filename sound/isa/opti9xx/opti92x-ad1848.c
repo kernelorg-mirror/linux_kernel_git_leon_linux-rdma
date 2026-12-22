@@ -1061,7 +1061,7 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 		return -EBUSY;
 	if (! isapnp)
 		return -ENODEV;
-	error = snd_opti9xx_card_new(&pcard->card->dev, &card);
+	error = snd_opti9xx_card_new(pcard->dev, &card);
 	if (error < 0)
 		return error;
 	chip = card->private_data;

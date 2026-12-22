@@ -122,7 +122,7 @@ static int snd_card_ad1816a_probe(int dev, struct pnp_card_link *pcard,
 	struct snd_ad1816a *chip;
 	struct snd_opl3 *opl3;
 
-	error = snd_devm_card_new(&pcard->card->dev,
+	error = snd_devm_card_new(pcard->dev,
 				  index[dev], id[dev], THIS_MODULE,
 				  sizeof(struct snd_ad1816a), &card);
 	if (error < 0)
