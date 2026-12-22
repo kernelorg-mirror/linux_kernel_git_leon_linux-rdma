@@ -262,8 +262,6 @@ static int snd_card_als100_probe(int dev,
 	return 0;
 }
 
-static unsigned int als100_devices;
-
 static int snd_als100_pnp_detect(struct pnp_card_link *card,
 				 const struct pnp_card_device_id *id)
 {
@@ -277,7 +275,6 @@ static int snd_als100_pnp_detect(struct pnp_card_link *card,
 		if (res < 0)
 			return res;
 		dev++;
-		als100_devices++;
 		return 0;
 	}
 	return -ENODEV;
@@ -327,7 +324,7 @@ static int __init alsa_card_als100_init(void)
 	if (err)
 		return err;
 
-	if (!als100_devices) {
+	if (!pnp_card_driver_active(&als100_pnpc_driver)) {
 		pnp_unregister_card_driver(&als100_pnpc_driver);
 #ifdef MODULE
 		pr_err("no Avance Logic based soundcards found\n");

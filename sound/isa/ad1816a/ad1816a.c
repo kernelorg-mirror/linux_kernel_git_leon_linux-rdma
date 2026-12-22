@@ -191,8 +191,6 @@ static int snd_card_ad1816a_probe(int dev, struct pnp_card_link *pcard,
 	return 0;
 }
 
-static unsigned int ad1816a_devices;
-
 static int snd_ad1816a_pnp_detect(struct pnp_card_link *card,
 				  const struct pnp_card_device_id *id)
 {
@@ -206,7 +204,6 @@ static int snd_ad1816a_pnp_detect(struct pnp_card_link *card,
 		if (res < 0)
 			return res;
 		dev++;
-		ad1816a_devices++;
 		return 0;
 	}
         return -ENODEV;
@@ -252,7 +249,7 @@ static int __init alsa_card_ad1816a_init(void)
 	if (err)
 		return err;
 
-	if (!ad1816a_devices) {
+	if (!pnp_card_driver_active(&ad1816a_pnpc_driver)) {
 		pnp_unregister_card_driver(&ad1816a_pnpc_driver);
 #ifdef MODULE
 		pr_err("no AD1816A based soundcards found.\n");

@@ -238,8 +238,6 @@ static int snd_card_azt2320_probe(int dev,
 	return 0;
 }
 
-static unsigned int azt2320_devices;
-
 static int snd_azt2320_pnp_detect(struct pnp_card_link *card,
 				  const struct pnp_card_device_id *id)
 {
@@ -253,7 +251,6 @@ static int snd_azt2320_pnp_detect(struct pnp_card_link *card,
 		if (res < 0)
 			return res;
 		dev++;
-		azt2320_devices++;
 		return 0;
 	}
         return -ENODEV;
@@ -302,7 +299,7 @@ static int __init alsa_card_azt2320_init(void)
 	if (err)
 		return err;
 
-	if (!azt2320_devices) {
+	if (!pnp_card_driver_active(&azt2320_pnpc_driver)) {
 		pnp_unregister_card_driver(&azt2320_pnpc_driver);
 #ifdef MODULE
 		pr_err("no AZT2320 based soundcards found\n");
