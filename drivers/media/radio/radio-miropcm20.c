@@ -378,10 +378,14 @@ static int pcm20_thread(void *data)
 static int pcm20_open(struct file *file)
 {
 	struct pcm20 *dev = video_drvdata(file);
-	int res = v4l2_fh_open(file);
+	int res;
 
-	if (!res && v4l2_fh_is_singular_file(file) &&
-	    IS_ERR_OR_NULL(dev->kthread)) {
+	guard(mutex)(&dev->lock);
+	if (!video_is_registered(&dev->vdev))
+		return -ENODEV;
+	res = v4l2_fh_open(file);
+
+	if (!res && v4l2_fh_is_singular_file(file)) {
 		dev->kthread = kthread_run(pcm20_thread, dev, "%s",
 					   dev->v4l2_dev.name);
 		if (IS_ERR(dev->kthread)) {
@@ -397,6 +401,7 @@ static int pcm20_release(struct file *file)
 {
 	struct pcm20 *dev = video_drvdata(file);
 
+	guard(mutex)(&dev->lock);
 	if (v4l2_fh_is_singular_file(file) && !IS_ERR_OR_NULL(dev->kthread)) {
 		kthread_stop(dev->kthread);
 		dev->kthread = NULL;
@@ -503,8 +508,14 @@ static void __exit pcm20_cleanup(void)
 {
 	struct pcm20 *dev = &pcm20_card;
 
-	video_unregister_device(&dev->vdev);
-	snd_aci_cmd(dev->aci, ACI_SET_TUNERMUTE, 1, -1);
+	scoped_guard(mutex, &dev->lock) {
+		video_unregister_device(&dev->vdev);
+		if (!IS_ERR_OR_NULL(dev->kthread)) {
+			kthread_stop(dev->kthread);
+			dev->kthread = NULL;
+		}
+		snd_aci_cmd(dev->aci, ACI_SET_TUNERMUTE, 1, -1);
+	}
 	v4l2_ctrl_handler_free(&dev->ctrl_handler);
 	v4l2_device_unregister(&dev->v4l2_dev);
 }
