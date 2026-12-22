@@ -90,8 +90,10 @@ static int card_probe(struct pnp_card *card, struct pnp_card_driver *drv)
 	clink->driver = drv;
 	clink->pm_state = PMSG_ON;
 
-	if (drv->probe(clink, id) >= 0)
+	if (drv->probe(clink, id) >= 0) {
+		drv->active = true;
 		return 1;
+	}
 
 	/* Recovery */
 	card_for_each_dev(card, dev) {
@@ -106,9 +108,11 @@ static int card_probe(struct pnp_card *card, struct pnp_card_driver *drv)
  * A publisher that finds a scan in progress leaves its card to that scan.
  * Release matches_lock under pnp_lock so a publication cannot be missed.
  */
-static void card_probe_new(struct pnp_card_driver *drv)
+static bool card_probe_new(struct pnp_card_driver *drv)
 	__releases(&drv->matches_lock)
 {
+	bool active;
+
 	lockdep_assert_held(&drv->matches_lock);
 	mutex_lock(&pnp_lock);
 	do {
@@ -124,8 +128,10 @@ static void card_probe_new(struct pnp_card_driver *drv)
 		}
 		mutex_lock(&pnp_lock);
 	} while (drv->last_card != pnp_cards.prev);
+	active = drv->active;
 	mutex_unlock(&drv->matches_lock);
 	mutex_unlock(&pnp_lock);
+	return active;
 }
 
 /**
@@ -457,6 +463,7 @@ int pnp_register_card_driver(struct pnp_card_driver *drv)
 	if (error < 0)
 		return error;
 
+	drv->active = false;
 	mutex_lock(&drv->matches_lock);
 	drv->last_card = &pnp_cards;
 	klist_add_tail(&drv->node, &pnp_card_drivers);
@@ -465,6 +472,24 @@ int pnp_register_card_driver(struct pnp_card_driver *drv)
 	return 0;
 }
 EXPORT_SYMBOL(pnp_register_card_driver);
+
+/**
+ * pnp_card_driver_active - Check whether a card probe succeeded
+ * @drv: Registered PnP card driver.
+ *
+ * Context: Process context. Call outside the driver's probe and remove
+ * callbacks, since this function can run a matching probe synchronously.
+ */
+bool pnp_card_driver_active(struct pnp_card_driver *drv)
+{
+	mutex_lock(&drv->matches_lock);
+	if (!drv->last_card) {
+		mutex_unlock(&drv->matches_lock);
+		return false;
+	}
+	return card_probe_new(drv);
+}
+EXPORT_SYMBOL_GPL(pnp_card_driver_active);
 
 /**
  * pnp_unregister_card_driver - unregisters a PnP card driver from the PnP Layer

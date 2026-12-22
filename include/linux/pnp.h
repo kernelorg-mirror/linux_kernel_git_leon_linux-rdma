@@ -403,6 +403,7 @@ struct pnp_card_driver {
 	int (*suspend) (struct pnp_card_link *card, pm_message_t state);
 	int (*resume) (struct pnp_card_link *card);
 	struct pnp_driver link;
+	bool active;
 };
 
 #define	to_pnp_card_driver(drv) container_of(drv, struct pnp_card_driver, link)
@@ -455,6 +456,7 @@ struct pnp_dev *pnp_request_card_device(struct pnp_card_link *clink,
 					const char *id, struct pnp_dev *from);
 struct pnp_dev *pnp_request_card_device_err(struct pnp_card_link *clink,
 					    const char *id, struct pnp_dev *from);
+bool pnp_card_driver_active(struct pnp_card_driver *drv);
 void pnp_release_card_device(struct pnp_dev *dev);
 int pnp_register_card_driver(struct pnp_card_driver *drv);
 void pnp_unregister_card_driver(struct pnp_card_driver *drv);
@@ -494,6 +496,7 @@ pnp_request_card_device_err(struct pnp_card_link *clink, const char *id,
 {
 	return ERR_PTR(-ENODEV);
 }
+static inline bool pnp_card_driver_active(struct pnp_card_driver *drv) { return false; }
 static inline void pnp_release_card_device(struct pnp_dev *dev) { }
 static inline int pnp_register_card_driver(struct pnp_card_driver *drv) { return -ENODEV; }
 static inline void pnp_unregister_card_driver(struct pnp_card_driver *drv) { }
