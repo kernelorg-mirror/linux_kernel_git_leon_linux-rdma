@@ -83,6 +83,7 @@ static int card_probe(struct pnp_card *card, struct pnp_card_driver *drv)
 	clink = kzalloc_obj(*clink);
 	if (!clink)
 		return 0;
+	clink->dev = &card->dev;
 	clink->card = card;
 	clink->driver = drv;
 	clink->pm_state = PMSG_ON;

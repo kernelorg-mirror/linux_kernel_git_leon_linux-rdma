@@ -224,6 +224,7 @@ struct pnp_card {
 	list_for_each_entry(card, &pnp_cards, global_list)
 
 struct pnp_card_link {
+	struct device *dev;
 	struct pnp_card *card;
 	struct pnp_card_driver *driver;
 	void *driver_data;
