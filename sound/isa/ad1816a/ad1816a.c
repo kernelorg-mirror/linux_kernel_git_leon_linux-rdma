@@ -84,8 +84,8 @@ static int snd_card_ad1816a_pnp(int dev, struct pnp_card_link *card,
 		return PTR_ERR(pdev);
 
 	mpu = pnp_request_card_device_err(card, id->devs[1].id, NULL);
-	if (mpu == ERR_PTR(-EPROBE_DEFER))
-		return -EPROBE_DEFER;
+	if (mpu == ERR_PTR(-EPROBE_DEFER) || mpu == ERR_PTR(-ENOMEM))
+		return PTR_ERR(mpu);
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {
@@ -194,19 +194,13 @@ static int snd_card_ad1816a_probe(int dev, struct pnp_card_link *pcard,
 static int snd_ad1816a_pnp_detect(struct pnp_card_link *card,
 				  const struct pnp_card_device_id *id)
 {
-	static int dev;
-	int res;
+	static bool used_slots[SNDRV_CARDS];
+	int dev;
 
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (!enable[dev])
-			continue;
-		res = snd_card_ad1816a_probe(dev, card, id);
-		if (res < 0)
-			return res;
-		dev++;
-		return 0;
-	}
-        return -ENODEV;
+	dev = snd_devm_card_get_slot(card->dev, used_slots, enable, NULL);
+	if (dev < 0)
+		return dev;
+	return snd_card_ad1816a_probe(dev, card, id);
 }
 
 #ifdef CONFIG_PM

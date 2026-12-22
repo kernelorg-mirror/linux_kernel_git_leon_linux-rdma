@@ -270,6 +270,8 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 
 	if (READ_ONCE(snd_es968_pnp_is_probed))
 		return -EBUSY;
+	if (!devres_open_group(pcard->dev, pcard, GFP_KERNEL))
+		return -ENOMEM;
 
 	error = snd_devm_card_new(pcard->dev,
 				  index[pnp_slot], id[pnp_slot], THIS_MODULE,
@@ -283,6 +285,7 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 	error = snd_es1688_probe(card, pnp_slot);
 	if (error < 0)
 		return error;
+	devres_close_group(pcard->dev, pcard);
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	WRITE_ONCE(snd_es968_pnp_is_probed, true);
 	return 0;
@@ -290,6 +293,7 @@ static int snd_es968_pnp_detect(struct pnp_card_link *pcard,
 
 static void snd_es968_pnp_remove(struct pnp_card_link *pcard)
 {
+	devres_release_group(pcard->dev, pcard);
 	WRITE_ONCE(snd_es968_pnp_is_probed, false);
 }
 

@@ -41,6 +41,7 @@ static int irq[SNDRV_CARDS] = SNDRV_DEFAULT_IRQ;
 static int mpu_irq[SNDRV_CARDS] = SNDRV_DEFAULT_IRQ;
 static int dma[SNDRV_CARDS] = SNDRV_DEFAULT_DMA;
 static int dma2[SNDRV_CARDS] = SNDRV_DEFAULT_DMA;
+static bool auto_port[SNDRV_CARDS] __ro_after_init;
 static bool joystick[SNDRV_CARDS];
 
 module_param_array(index, int, NULL, 0444);
@@ -1193,7 +1194,7 @@ static int snd_sscape_match(struct device *pdev, unsigned int i)
 	/*
 	 * Make sure we were given ALL of the other parameters.
 	 */
-	if (port[i] == SNDRV_AUTO_PORT)
+	if (auto_port[i])
 		return 0;
 
 	if (irq[i] == SNDRV_AUTO_IRQ ||
@@ -1253,30 +1254,22 @@ static struct isa_driver snd_sscape_driver = {
 };
 
 #ifdef CONFIG_PNP
-static inline int get_next_autoindex(int i)
-{
-	while (i < SNDRV_CARDS && port[i] != SNDRV_AUTO_PORT)
-		++i;
-	return i;
-}
-
-
 static int sscape_pnp_detect(struct pnp_card_link *pcard,
 			     const struct pnp_card_device_id *pid)
 {
-	static int idx = 0;
+	static bool used_slots[SNDRV_CARDS];
 	struct pnp_dev *dev;
 	struct snd_card *card __free(snd_card_free) = NULL;
 	struct soundscape *sscape;
-	int ret;
+	int idx, ret;
 
 	/*
 	 * Allow this function to fail *quietly* if all the ISA PnP
 	 * devices were configured using module parameters instead.
 	 */
-	idx = get_next_autoindex(idx);
-	if (idx >= SNDRV_CARDS)
-		return -ENOSPC;
+	idx = snd_devm_card_get_slot(pcard->dev, used_slots, auto_port, NULL);
+	if (idx < 0)
+		return idx == -ENODEV ? -ENOSPC : idx;
 
 	/*
 	 * Check that we still have room for another sound card ...
@@ -1339,7 +1332,6 @@ static int sscape_pnp_detect(struct pnp_card_link *pcard,
 	}
 
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	++idx;
 	return 0;
 }
 
@@ -1371,6 +1363,9 @@ static struct pnp_card_driver sscape_pnpc_driver = {
 static int __init sscape_init(void)
 {
 	int err;
+
+	for (int i = 0; i < SNDRV_CARDS; i++)
+		auto_port[i] = port[i] == SNDRV_AUTO_PORT;
 
 	err = isa_register_driver(&snd_sscape_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP

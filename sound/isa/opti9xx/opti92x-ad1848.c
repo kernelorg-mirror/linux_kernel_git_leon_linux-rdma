@@ -736,8 +736,8 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 
 	if (pnp_mpu_enabled) {
 		devmpu = pnp_request_card_device_err(card, pid->devs[1].id, NULL);
-		if (PTR_ERR(devmpu) == -EPROBE_DEFER)
-			return -EPROBE_DEFER;
+		if (devmpu == ERR_PTR(-EPROBE_DEFER) || devmpu == ERR_PTR(-ENOMEM))
+			return PTR_ERR(devmpu);
 	}
 
 	err = pnp_activate_dev(pdev);
@@ -1068,6 +1068,8 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 
 	if (snd_opti9xx_pnp_is_probed)
 		return -EBUSY;
+	if (!devres_open_group(pcard->dev, pcard, GFP_KERNEL))
+		return -ENOMEM;
 	error = snd_opti9xx_card_new(pcard->dev, &card);
 	if (error < 0)
 		return error;
@@ -1102,6 +1104,7 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 	error = snd_opti9xx_probe(card);
 	if (error < 0)
 		return error;
+	devres_close_group(pcard->dev, pcard);
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	snd_opti9xx_pnp_is_probed = 1;
 	return 0;
@@ -1109,6 +1112,7 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 
 static void snd_opti9xx_pnp_remove(struct pnp_card_link *pcard)
 {
+	devres_release_group(pcard->dev, pcard);
 	snd_opti9xx_pnp_is_probed = 0;
 }
 

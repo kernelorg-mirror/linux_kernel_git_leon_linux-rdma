@@ -670,16 +670,13 @@ static struct isa_driver snd_cmi8330_driver = {
 static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 				  const struct pnp_card_device_id *pid)
 {
-	static int dev;
+	static bool used_slots[SNDRV_CARDS];
 	struct snd_card *card __free(snd_card_free) = NULL;
-	int res;
+	int dev, res;
 
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev >= SNDRV_CARDS)
-		return -ENODEV;
+	dev = snd_devm_card_get_slot(pcard->dev, used_slots, enable, isapnp);
+	if (dev < 0)
+		return dev;
 			       
 	res = snd_cmi8330_card_new(pcard->dev, dev, &card);
 	if (res < 0)
@@ -691,7 +688,6 @@ static int snd_cmi8330_pnp_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	dev++;
 	return 0;
 }
 

@@ -236,8 +236,8 @@ static int snd_card_sb16_pnp(int dev, struct snd_card_sb16 *acard,
 
 #ifdef SNDRV_SBAWE_EMU8000
 	pdev = pnp_request_card_device_err(card, id->devs[1].id, acard->dev);
-	if (PTR_ERR(pdev) == -EPROBE_DEFER)
-		return -EPROBE_DEFER;
+	if (pdev == ERR_PTR(-EPROBE_DEFER) || pdev == ERR_PTR(-ENOMEM))
+		return PTR_ERR(pdev);
 	if (!IS_ERR(pdev))
 		acard->devwt = pdev;
 #endif
@@ -585,28 +585,24 @@ static struct isa_driver snd_sb16_isa_driver = {
 static int snd_sb16_pnp_detect(struct pnp_card_link *pcard,
 			       const struct pnp_card_device_id *pid)
 {
-	static int dev;
+	static bool used_slots[SNDRV_CARDS];
 	struct snd_card *card __free(snd_card_free) = NULL;
-	int res;
+	int dev, res;
 
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (!enable[dev] || !isapnp[dev])
-			continue;
-		res = snd_sb16_card_new(pcard->dev, dev, &card);
-		if (res < 0)
-			return res;
-		res = snd_card_sb16_pnp(dev, card->private_data, pcard, pid);
-		if (res < 0)
-			return res;
-		res = snd_sb16_probe(card, dev);
-		if (res < 0)
-			return res;
-		pnp_set_card_drvdata(pcard, no_free_ptr(card));
-		dev++;
-		return 0;
-	}
-
-	return -ENODEV;
+	dev = snd_devm_card_get_slot(pcard->dev, used_slots, enable, isapnp);
+	if (dev < 0)
+		return dev;
+	res = snd_sb16_card_new(pcard->dev, dev, &card);
+	if (res < 0)
+		return res;
+	res = snd_card_sb16_pnp(dev, card->private_data, pcard, pid);
+	if (res < 0)
+		return res;
+	res = snd_sb16_probe(card, dev);
+	if (res < 0)
+		return res;
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
+	return 0;
 }
 
 #ifdef CONFIG_PM

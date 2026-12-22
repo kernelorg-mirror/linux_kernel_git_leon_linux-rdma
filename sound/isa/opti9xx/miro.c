@@ -9,9 +9,11 @@
  *   Based on OSS ACI and ALSA OPTi9xx drivers
  */
 
+#include <linux/atomic.h>
 #include <linux/init.h>
 #include <linux/err.h>
 #include <linux/isa.h>
+#include <linux/platform_device.h>
 #include <linux/pnp.h>
 #include <linux/delay.h>
 #include <linux/ioport.h>
@@ -151,7 +153,7 @@ static const char * const snd_opti9xx_names[] = {
 };
 
 #ifdef CONFIG_PNP
-static int snd_miro_pnp_is_probed;
+static atomic_t miro_pnp_in_use = ATOMIC_INIT(0);
 static bool pnp_registered __ro_after_init;
 
 static const struct pnp_card_device_id snd_miro_pnpids[] = {
@@ -265,14 +267,6 @@ static int aci_setvalue(struct snd_miro_aci *aci, unsigned char index,
 {
 	return snd_aci_cmd(aci, index, value, -1);
 }
-
-struct snd_miro_aci *snd_aci_get_aci(void)
-{
-	if (aci_device.aci_port == 0)
-		return NULL;
-	return &aci_device;
-}
-EXPORT_SYMBOL(snd_aci_get_aci);
 
 /*
  *  MIXER part
@@ -1424,6 +1418,27 @@ static int snd_card_miro_aci_detect(struct snd_card *card,
 	return 0;
 }
 
+static void snd_miro_unregister_radio(void *data)
+{
+	platform_device_unregister(data);
+}
+
+static void snd_miro_register_radio(struct snd_card *card, struct snd_miro_aci *aci)
+{
+	struct platform_device *radio;
+	int err;
+
+	radio = platform_device_register_data(&card->card_dev, "radio-miropcm20",
+					      PLATFORM_DEVID_NONE, &aci, sizeof(aci));
+	if (IS_ERR(radio))
+		err = PTR_ERR(radio);
+	else
+		err = devm_add_action_or_reset(card->dev, snd_miro_unregister_radio,
+					       radio);
+	if (err)
+		dev_warn(card->dev, "could not register radio: %d\n", err);
+}
+
 static int snd_miro_probe(struct snd_card *card)
 {
 	int error;
@@ -1543,14 +1558,18 @@ static int snd_miro_probe(struct snd_card *card)
 	if (error < 0)
                 return error;
 
-	return snd_card_register(card);
+	error = snd_card_register(card);
+	if (error < 0)
+		return error;
+	if (IS_ENABLED(CONFIG_RADIO_MIROPCM20) &&
+	    miro->aci->aci_vendor == 'm' && miro->aci->aci_product == 'C')
+		snd_miro_register_radio(card, miro->aci);
+	return 0;
 }
 
 static int snd_miro_isa_match(struct device *devptr, unsigned int n)
 {
 #ifdef CONFIG_PNP
-	if (snd_miro_pnp_is_probed)
-		return 0;
 	if (isapnp)
 		return 0;
 #endif
@@ -1770,6 +1789,11 @@ static int snd_card_miro_pnp(struct snd_miro *chip,
 	return 0;
 }
 
+static void snd_miro_pnp_release(void *unused)
+{
+	atomic_set_release(&miro_pnp_in_use, 0);
+}
+
 static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 			      const struct pnp_card_device_id *pid)
 {
@@ -1777,8 +1801,12 @@ static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 	int err;
 	struct snd_miro *miro;
 
-	if (snd_miro_pnp_is_probed)
+	if (atomic_cmpxchg_acquire(&miro_pnp_in_use, 0, 1))
 		return -EBUSY;
+	err = devm_add_action_or_reset(pcard->dev, snd_miro_pnp_release, NULL);
+	if (err)
+		return err;
+
 	err = snd_devm_card_new(pcard->dev, index, id, THIS_MODULE,
 				sizeof(struct snd_miro), &card);
 	if (err < 0)
@@ -1806,13 +1834,7 @@ static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 	if (err < 0)
 		return err;
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	snd_miro_pnp_is_probed = 1;
 	return 0;
-}
-
-static void snd_miro_pnp_remove(struct pnp_card_link *pcard)
-{
-	snd_miro_pnp_is_probed = 0;
 }
 
 #ifdef CONFIG_PM
@@ -1833,7 +1855,6 @@ static struct pnp_card_driver miro_pnpc_driver = {
 	.name		= "miro",
 	.id_table	= snd_miro_pnpids,
 	.probe		= snd_miro_pnp_probe,
-	.remove		= snd_miro_pnp_remove,
 #ifdef CONFIG_PM
 	.suspend	= snd_miro_pnp_suspend,
 	.resume		= snd_miro_pnp_resume,

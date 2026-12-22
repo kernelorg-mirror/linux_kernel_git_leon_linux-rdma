@@ -104,13 +104,13 @@ static int snd_card_als100_pnp(int dev, struct snd_card_als100 *acard,
 		return PTR_ERR(acard->dev);
 
 	pdev = pnp_request_card_device_err(card, id->devs[1].id, acard->dev);
-	if (pdev == ERR_PTR(-EPROBE_DEFER))
-		return -EPROBE_DEFER;
+	if (pdev == ERR_PTR(-EPROBE_DEFER) || pdev == ERR_PTR(-ENOMEM))
+		return PTR_ERR(pdev);
 	if (!IS_ERR(pdev))
 		acard->devmpu = pdev;
 	pdev = pnp_request_card_device_err(card, id->devs[2].id, acard->dev);
-	if (pdev == ERR_PTR(-EPROBE_DEFER))
-		return -EPROBE_DEFER;
+	if (pdev == ERR_PTR(-EPROBE_DEFER) || pdev == ERR_PTR(-ENOMEM))
+		return PTR_ERR(pdev);
 	if (!IS_ERR(pdev))
 		acard->devopl = pdev;
 
@@ -265,19 +265,13 @@ static int snd_card_als100_probe(int dev,
 static int snd_als100_pnp_detect(struct pnp_card_link *card,
 				 const struct pnp_card_device_id *id)
 {
-	static int dev;
-	int res;
+	static bool used_slots[SNDRV_CARDS];
+	int dev;
 
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (!enable[dev])
-			continue;
-		res = snd_card_als100_probe(dev, card, id);
-		if (res < 0)
-			return res;
-		dev++;
-		return 0;
-	}
-	return -ENODEV;
+	dev = snd_devm_card_get_slot(card->dev, used_slots, enable, NULL);
+	if (dev < 0)
+		return dev;
+	return snd_card_als100_probe(dev, card, id);
 }
 
 #ifdef CONFIG_PM

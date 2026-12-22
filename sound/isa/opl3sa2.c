@@ -760,7 +760,7 @@ static struct pnp_driver opl3sa2_pnp_driver = {
 static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 				   const struct pnp_card_device_id *id)
 {
-	static int dev;
+	int dev;
 	struct pnp_dev *pdev;
 	int err;
 	struct snd_card *card __free(snd_card_free) = NULL;
@@ -770,16 +770,14 @@ static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 		return dev_err_probe(pcard->dev, PTR_ERR(pdev),
 				     "can't get pnp device from id '%s'\n",
 				     id->devs[0].id);
-	for (; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev >= SNDRV_CARDS)
-		return -ENODEV;
+	dev = snd_devm_card_get_slot(pcard->dev, used_slots, enable, isapnp);
+	if (dev < 0)
+		return dev;
 
-	err = snd_opl3sa2_card_new(&pdev->dev, dev, &card);
+	err = snd_opl3sa2_card_new(pcard->dev, dev, &card);
 	if (err < 0)
 		return err;
+	card->card_dev.parent = &pdev->dev;
 	err = snd_opl3sa2_pnp(dev, card->private_data, pdev);
 	if (err < 0)
 		return err;
@@ -787,7 +785,6 @@ static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 	if (err < 0)
 		return err;
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	dev++;
 	return 0;
 }
 

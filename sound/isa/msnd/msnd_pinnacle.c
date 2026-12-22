@@ -1091,19 +1091,16 @@ static struct isa_driver snd_msnd_driver = {
 static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 			       const struct pnp_card_device_id *pid)
 {
-	static int idx;
+	static bool used_slots[SNDRV_CARDS];
 	struct pnp_dev *pnp_dev;
 	struct pnp_dev *mpu_dev;
 	struct snd_card *card __free(snd_card_free) = NULL;
 	struct snd_msnd *chip;
-	int ret;
+	int idx, ret;
 
-	for ( ; idx < SNDRV_CARDS; idx++) {
-		if (has_isapnp(idx))
-			break;
-	}
-	if (idx >= SNDRV_CARDS)
-		return -ENODEV;
+	idx = snd_devm_card_get_slot(pcard->dev, used_slots, isapnp, NULL);
+	if (idx < 0)
+		return idx;
 
 	/*
 	 * Check that we still have room for another sound card ...
@@ -1183,7 +1180,6 @@ static int snd_msnd_pnp_detect(struct pnp_card_link *pcard,
 	}
 
 	pnp_set_card_drvdata(pcard, no_free_ptr(card));
-	++idx;
 	return 0;
 }
 

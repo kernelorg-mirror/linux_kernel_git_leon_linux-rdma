@@ -231,18 +231,16 @@ struct pnp_card_link {
 	struct device *dev;
 	struct pnp_card *card;
 	struct pnp_card_driver *driver;
-	void *driver_data;
-	pm_message_t pm_state;
 };
 
 static inline void *pnp_get_card_drvdata(struct pnp_card_link *pcard)
 {
-	return pcard->driver_data;
+	return dev_get_drvdata(pcard->dev);
 }
 
 static inline void pnp_set_card_drvdata(struct pnp_card_link *pcard, void *data)
 {
-	pcard->driver_data = data;
+	dev_set_drvdata(pcard->dev, data);
 }
 
 struct pnp_dev {
@@ -394,6 +392,7 @@ struct pnp_card_driver {
 	struct klist_node node;
 	struct list_head *last_card;
 	struct mutex matches_lock;
+	struct mutex probe_mutex;
 	char *name;
 	const struct pnp_card_device_id *id_table;
 	unsigned int flags;
@@ -403,10 +402,8 @@ struct pnp_card_driver {
 	int (*suspend) (struct pnp_card_link *card, pm_message_t state);
 	int (*resume) (struct pnp_card_link *card);
 	struct pnp_driver link;
-	bool active;
+	struct list_head matches;
 };
-
-#define	to_pnp_card_driver(drv) container_of(drv, struct pnp_card_driver, link)
 
 /* pnp driver flags */
 #define PNP_DRIVER_RES_DO_NOT_CHANGE	0x0001	/* do not change the state of the device */

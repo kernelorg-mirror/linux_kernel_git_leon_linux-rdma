@@ -27,7 +27,8 @@
  */
 
 #include <linux/module.h>
-#include <linux/init.h>
+#include <linux/platform_device.h>
+#include <linux/slab.h>
 #include <linux/io.h>
 #include <linux/delay.h>
 #include <linux/videodev2.h>
@@ -76,12 +77,6 @@ struct pcm20 {
 	struct snd_miro_aci *aci;
 	struct mutex lock;
 };
-
-static struct pcm20 pcm20_card = {
-	.freq = 87 * 16000,
-	.audmode = V4L2_TUNER_MODE_STEREO,
-};
-
 
 static int rds_waitread(struct snd_miro_aci *aci)
 {
@@ -438,28 +433,34 @@ static void pcm20_device_release(struct v4l2_device *v4l2_dev)
 
 	v4l2_ctrl_handler_free(&dev->ctrl_handler);
 	v4l2_device_unregister(v4l2_dev);
+	kfree(dev);
 }
 
-static int __init pcm20_init(void)
+static int pcm20_probe(struct platform_device *pdev)
 {
-	struct pcm20 *dev = &pcm20_card;
-	struct v4l2_device *v4l2_dev = &dev->v4l2_dev;
+	struct snd_miro_aci **aci = dev_get_platdata(&pdev->dev);
 	struct v4l2_ctrl_handler *hdl;
+	struct v4l2_device *v4l2_dev;
+	struct pcm20 *dev;
 	int res;
 
-	dev->aci = snd_aci_get_aci();
-	if (dev->aci == NULL) {
-		v4l2_err(v4l2_dev,
-			 "you must load the snd-miro driver first!\n");
+	if (!aci)
 		return -ENODEV;
-	}
+	dev = kzalloc_obj(*dev);
+	if (!dev)
+		return -ENOMEM;
+
+	dev->aci = *aci;
+	dev->freq = 87 * 16000;
+	dev->audmode = V4L2_TUNER_MODE_STEREO;
+	v4l2_dev = &dev->v4l2_dev;
 	v4l2_dev->release = pcm20_device_release;
 	strscpy(v4l2_dev->name, "radio-miropcm20", sizeof(v4l2_dev->name));
 	mutex_init(&dev->lock);
 
-	res = v4l2_device_register(NULL, v4l2_dev);
+	res = v4l2_device_register(&pdev->dev, v4l2_dev);
 	if (res < 0) {
-		v4l2_err(v4l2_dev, "could not register v4l2_device\n");
+		kfree(dev);
 		return res;
 	}
 
@@ -512,10 +513,12 @@ err_put:
 MODULE_AUTHOR("Ruurd Reitsma, Krzysztof Helt");
 MODULE_DESCRIPTION("A driver for the Miro PCM20 radio card.");
 MODULE_LICENSE("GPL");
+MODULE_ALIAS("platform:radio-miropcm20");
 
-static void __exit pcm20_cleanup(void)
+static void pcm20_remove(struct platform_device *pdev)
 {
-	struct pcm20 *dev = &pcm20_card;
+	struct v4l2_device *v4l2_dev = platform_get_drvdata(pdev);
+	struct pcm20 *dev = container_of(v4l2_dev, struct pcm20, v4l2_dev);
 
 	scoped_guard(mutex, &dev->lock) {
 		video_unregister_device(&dev->vdev);
@@ -524,9 +527,14 @@ static void __exit pcm20_cleanup(void)
 			dev->kthread = NULL;
 		}
 		snd_aci_cmd(dev->aci, ACI_SET_TUNERMUTE, 1, -1);
+		v4l2_device_disconnect(v4l2_dev);
 	}
-	v4l2_device_put(&dev->v4l2_dev);
+	v4l2_device_put(v4l2_dev);
 }
 
-module_init(pcm20_init);
-module_exit(pcm20_cleanup);
+static struct platform_driver pcm20_driver = {
+	.probe = pcm20_probe,
+	.remove = pcm20_remove,
+	.driver.name = "radio-miropcm20",
+};
+module_platform_driver(pcm20_driver);
