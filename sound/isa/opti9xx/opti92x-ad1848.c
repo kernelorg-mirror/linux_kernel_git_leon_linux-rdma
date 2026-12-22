@@ -127,9 +127,9 @@ struct snd_opti9xx {
 	int irq;
 };
 
-static int snd_opti9xx_pnp_is_probed;
-
 #ifdef CONFIG_PNP
+static int snd_opti9xx_pnp_is_probed;
+static bool pnp_registered __ro_after_init;
 
 static const struct pnp_card_device_id snd_opti9xx_pnpids[] = {
 #ifndef OPTi93X
@@ -927,8 +927,6 @@ static int snd_opti9xx_isa_match(struct device *devptr,
 				 unsigned int dev)
 {
 #ifdef CONFIG_PNP
-	if (snd_opti9xx_pnp_is_probed)
-		return 0;
 	if (isapnp)
 		return 0;
 #endif
@@ -1067,8 +1065,6 @@ static int snd_opti9xx_pnp_probe(struct pnp_card_link *pcard,
 
 	if (snd_opti9xx_pnp_is_probed)
 		return -EBUSY;
-	if (! isapnp)
-		return -ENODEV;
 	error = snd_opti9xx_card_new(pcard->dev, &card);
 	if (error < 0)
 		return error;
@@ -1148,23 +1144,26 @@ static struct pnp_card_driver opti9xx_pnpc_driver = {
 static int __init alsa_card_opti9xx_init(void)
 {
 #ifdef CONFIG_PNP
-	pnp_register_card_driver(&opti9xx_pnpc_driver);
-	if (snd_opti9xx_pnp_is_probed)
-		return 0;
-	pnp_unregister_card_driver(&opti9xx_pnpc_driver);
+	if (isapnp && !pnp_register_card_driver(&opti9xx_pnpc_driver)) {
+		if (pnp_card_driver_active(&opti9xx_pnpc_driver)) {
+			pnp_registered = true;
+			return 0;
+		}
+		pnp_unregister_card_driver(&opti9xx_pnpc_driver);
+	}
 #endif
 	return isa_register_driver(&snd_opti9xx_driver, 1);
 }
 
 static void __exit alsa_card_opti9xx_exit(void)
 {
-	if (!snd_opti9xx_pnp_is_probed) {
-		isa_unregister_driver(&snd_opti9xx_driver);
+#ifdef CONFIG_PNP
+	if (pnp_registered) {
+		pnp_unregister_card_driver(&opti9xx_pnpc_driver);
 		return;
 	}
-#ifdef CONFIG_PNP
-	pnp_unregister_card_driver(&opti9xx_pnpc_driver);
 #endif
+	isa_unregister_driver(&snd_opti9xx_driver);
 }
 
 module_init(alsa_card_opti9xx_init)

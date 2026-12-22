@@ -150,9 +150,9 @@ static const char * const snd_opti9xx_names[] = {
 	"82C930", "82C931", "82C933"
 };
 
-static int snd_miro_pnp_is_probed;
-
 #ifdef CONFIG_PNP
+static int snd_miro_pnp_is_probed;
+static bool pnp_registered __ro_after_init;
 
 static const struct pnp_card_device_id snd_miro_pnpids[] = {
 	/* PCM20 and PCM12 in PnP mode */
@@ -1780,8 +1780,6 @@ static int snd_miro_pnp_probe(struct pnp_card_link *pcard,
 
 	if (snd_miro_pnp_is_probed)
 		return -EBUSY;
-	if (!isapnp)
-		return -ENODEV;
 	err = snd_devm_card_new(pcard->dev, index, id, THIS_MODULE,
 				sizeof(struct snd_miro), &card);
 	if (err < 0)
@@ -1847,23 +1845,26 @@ static struct pnp_card_driver miro_pnpc_driver = {
 static int __init alsa_card_miro_init(void)
 {
 #ifdef CONFIG_PNP
-	pnp_register_card_driver(&miro_pnpc_driver);
-	if (snd_miro_pnp_is_probed)
-		return 0;
-	pnp_unregister_card_driver(&miro_pnpc_driver);
+	if (isapnp && !pnp_register_card_driver(&miro_pnpc_driver)) {
+		if (pnp_card_driver_active(&miro_pnpc_driver)) {
+			pnp_registered = true;
+			return 0;
+		}
+		pnp_unregister_card_driver(&miro_pnpc_driver);
+	}
 #endif
 	return isa_register_driver(&snd_miro_driver, 1);
 }
 
 static void __exit alsa_card_miro_exit(void)
 {
-	if (!snd_miro_pnp_is_probed) {
-		isa_unregister_driver(&snd_miro_driver);
+#ifdef CONFIG_PNP
+	if (pnp_registered) {
+		pnp_unregister_card_driver(&miro_pnpc_driver);
 		return;
 	}
-#ifdef CONFIG_PNP
-	pnp_unregister_card_driver(&miro_pnpc_driver);
 #endif
+	isa_unregister_driver(&snd_miro_driver);
 }
 
 module_init(alsa_card_miro_init)
