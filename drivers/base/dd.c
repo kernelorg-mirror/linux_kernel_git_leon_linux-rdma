@@ -1410,18 +1410,6 @@ void device_link_release_consumer(struct device_link *link)
 	__device_driver_unlock(consumer, consumer->parent);
 }
 
-static void device_release_driver_internal(struct device *dev,
-					   const struct device_driver *drv,
-					   struct device *parent)
-{
-	__device_driver_lock(dev, parent);
-
-	if (!drv || drv == dev->driver)
-		__device_release_driver(dev, parent, NULL);
-
-	__device_driver_unlock(dev, parent);
-}
-
 /**
  * device_release_driver - manually detach device from driver.
  * @dev: device.
@@ -1440,20 +1428,33 @@ void device_release_driver(struct device *dev)
 	 * within their ->remove callback for the same device, they
 	 * will deadlock right here.
 	 */
-	device_release_driver_internal(dev, NULL, NULL);
+	guard(device)(dev);
+	__device_release_driver(dev, NULL, NULL);
 }
 EXPORT_SYMBOL_GPL(device_release_driver);
 
 /**
  * device_driver_detach - detach driver from a specific device
  * @dev: device to detach driver from
+ * @drv: expected driver, or NULL to detach any driver
  *
- * Detach driver from device. Will acquire both @dev lock and @dev->parent
- * lock if needed.
+ * Acquires the parent lock if required by the device type.
+ *
+ * Return: true if the device had a driver matching @drv, or any driver
+ * when @drv is NULL.
  */
-void device_driver_detach(struct device *dev)
+bool device_driver_detach(struct device *dev, const struct device_driver *drv)
 {
-	device_release_driver_internal(dev, NULL, dev->parent);
+	struct device *parent = dev->parent;
+	bool match;
+
+	__device_driver_lock(dev, parent);
+	match = dev->driver && (!drv || dev->driver == drv);
+	if (match)
+		__device_release_driver(dev, parent, NULL);
+	__device_driver_unlock(dev, parent);
+
+	return match;
 }
 
 /**
@@ -1480,7 +1481,7 @@ void driver_detach(const struct device_driver *drv)
 		dev = dev_prv->device;
 		get_device(dev);
 		spin_unlock(&drv->p->klist_devices.k_lock);
-		device_release_driver_internal(dev, drv, dev->parent);
+		device_driver_detach(dev, drv);
 		put_device(dev);
 	}
 }

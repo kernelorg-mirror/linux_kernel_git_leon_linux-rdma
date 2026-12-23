@@ -1312,6 +1312,7 @@ static inline void *dev_get_platdata(const struct device *dev)
 int __must_check device_driver_attach(const struct device_driver *drv,
 				      struct device *dev);
 int __must_check device_bind_driver(struct device *dev);
+bool device_driver_detach(struct device *dev, const struct device_driver *drv);
 void device_release_driver(struct device *dev);
 int  __must_check device_attach(struct device *dev);
 int __must_check driver_attach(const struct device_driver *drv);

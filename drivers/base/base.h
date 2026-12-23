@@ -199,7 +199,6 @@ int driver_add_groups(const struct device_driver *drv,
 		      const struct attribute_group *const *groups);
 void driver_remove_groups(const struct device_driver *drv,
 			  const struct attribute_group *const *groups);
-void device_driver_detach(struct device *dev);
 
 static inline void device_set_driver(struct device *dev, const struct device_driver *drv)
 {

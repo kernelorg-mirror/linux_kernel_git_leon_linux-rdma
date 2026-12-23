@@ -7,8 +7,6 @@
 #include <linux/device/bus.h>
 #include "idxd.h"
 
-extern void device_driver_detach(struct device *dev);
-
 #define DRIVER_ATTR_IGNORE_LOCKDEP(_name, _mode, _show, _store)	\
 	struct driver_attribute driver_attr_##_name =		\
 	__ATTR_IGNORE_LOCKDEP(_name, _mode, _show, _store)
@@ -23,10 +21,8 @@ static ssize_t unbind_store(struct device_driver *drv, const char *buf, size_t c
 	if (!dev)
 		return -ENODEV;
 
-	if (dev->driver) {
-		device_driver_detach(dev);
+	if (device_driver_detach(dev, NULL))
 		rc = count;
-	}
 
 	put_device(dev);
 

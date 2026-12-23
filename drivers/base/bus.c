@@ -240,10 +240,8 @@ static ssize_t unbind_store(struct device_driver *drv, const char *buf,
 	int err = -ENODEV;
 
 	dev = bus_find_device_by_name(bus, NULL, buf);
-	if (dev && dev->driver == drv) {
-		device_driver_detach(dev);
+	if (dev && device_driver_detach(dev, drv))
 		err = count;
-	}
 	put_device(dev);
 	bus_put(bus);
 	return err;
@@ -964,7 +962,7 @@ EXPORT_SYMBOL_GPL(bus_rescan_devices);
 int device_reprobe(struct device *dev)
 {
 	if (dev->driver)
-		device_driver_detach(dev);
+		device_driver_detach(dev, NULL);
 	return bus_rescan_devices_helper(dev, NULL);
 }
 EXPORT_SYMBOL_GPL(device_reprobe);
