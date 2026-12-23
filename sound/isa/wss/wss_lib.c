@@ -924,15 +924,31 @@ static void snd_wss_close(struct snd_wss *chip, unsigned int mode)
 static int snd_wss_timer_open(struct snd_timer *timer)
 {
 	struct snd_wss *chip = snd_timer_chip(timer);
+
+	/* On single-DMA codecs, PCM may already have enabled the IRQ. */
 	snd_wss_open(chip, WSS_MODE_TIMER);
+	/* Publish the initialized timer before an IRQ can use it. */
+	smp_store_release(&chip->timer, timer);
 	return 0;
 }
 
 static int snd_wss_timer_close(struct snd_timer *timer)
 {
 	struct snd_wss *chip = snd_timer_chip(timer);
+
+	if (timer->card->shutdown && timer->running)
+		snd_wss_timer_stop(timer);
 	snd_wss_close(chip, WSS_MODE_TIMER);
+	WRITE_ONCE(chip->timer, NULL);
 	return 0;
+}
+
+static void snd_wss_timer_disconnect(struct snd_timer *timer)
+{
+	struct snd_wss *chip = snd_timer_chip(timer);
+
+	WRITE_ONCE(chip->timer, NULL);
+	synchronize_irq(chip->irq);
 }
 
 static const struct snd_timer_hardware snd_wss_timer_table =
@@ -942,6 +958,7 @@ static const struct snd_timer_hardware snd_wss_timer_table =
 	.ticks =	65535,
 	.open =		snd_wss_timer_open,
 	.close =	snd_wss_timer_close,
+	.disconnect =	snd_wss_timer_disconnect,
 	.c_resolution = snd_wss_timer_resolution,
 	.start =	snd_wss_timer_start,
 	.stop =		snd_wss_timer_stop,
@@ -1050,8 +1067,11 @@ irqreturn_t snd_wss_interrupt(int irq, void *dev_id)
 	else
 		status = snd_wss_in(chip, CS4231_IRQ_STATUS);
 	if (status & CS4231_TIMER_IRQ) {
-		if (chip->timer)
-			snd_timer_interrupt(chip->timer, chip->timer->sticks);
+		/* Pairs with timer open. Disconnect waits for this handler. */
+		struct snd_timer *timer = smp_load_acquire(&chip->timer);
+
+		if (timer)
+			snd_timer_interrupt(timer, timer->sticks);
 	}
 	if (chip->single_dma && chip->hardware != WSS_HW_INTERWAVE) {
 		if (status & CS4231_PLAYBACK_IRQ) {
@@ -1828,12 +1848,6 @@ int snd_wss_pcm(struct snd_wss *chip, int device)
 }
 EXPORT_SYMBOL(snd_wss_pcm);
 
-static void snd_wss_timer_free(struct snd_timer *timer)
-{
-	struct snd_wss *chip = timer->private_data;
-	chip->timer = NULL;
-}
-
 int snd_wss_timer(struct snd_wss *chip, int device)
 {
 	struct snd_timer *timer;
@@ -1851,9 +1865,7 @@ int snd_wss_timer(struct snd_wss *chip, int device)
 		return err;
 	strscpy(timer->name, snd_wss_chip_id(chip));
 	timer->private_data = chip;
-	timer->private_free = snd_wss_timer_free;
 	timer->hw = snd_wss_timer_table;
-	chip->timer = timer;
 	return 0;
 }
 EXPORT_SYMBOL(snd_wss_timer);
