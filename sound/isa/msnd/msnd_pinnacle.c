@@ -535,13 +535,6 @@ static int snd_msnd_attach(struct snd_card *card)
 	int err;
 
 	mutex_init(&chip->irq_mutex);
-	err = devm_request_irq(card->dev, chip->irq, snd_msnd_interrupt, 0,
-			       card->shortname, chip);
-	if (err < 0) {
-		dev_err(card->dev, LOGNAME ": Couldn't grab IRQ %d\n", chip->irq);
-		return err;
-	}
-	card->sync_irq = chip->irq;
 	if (!devm_request_region(card->dev, chip->io, DSP_NUMIO,
 				 card->shortname))
 		return -EBUSY;
@@ -560,6 +553,14 @@ static int snd_msnd_attach(struct snd_card *card)
 			chip->base, chip->base + BUFFSIZE - 1);
 		return -EIO;
 	}
+
+	err = devm_request_irq(card->dev, chip->irq, snd_msnd_interrupt,
+			       IRQF_NO_AUTOEN, card->shortname, chip);
+	if (err < 0) {
+		dev_err(card->dev, LOGNAME ": Couldn't grab IRQ %d\n", chip->irq);
+		return err;
+	}
+	card->sync_irq = chip->irq;
 
 	err = snd_msnd_dsp_full_reset(card);
 	if (err < 0)
@@ -599,7 +600,6 @@ static int snd_msnd_attach(struct snd_card *card)
 		mpu->private_data = chip;
 	}
 
-	disable_irq(chip->irq);
 	snd_msnd_calibrate_adc(chip, chip->play_sample_rate);
 	snd_msndmix_force_recsrc(chip, 0);
 
