@@ -47,6 +47,8 @@ struct snd_timer_hardware {
 	/* -- low-level functions -- */
 	int (*open) (struct snd_timer * timer);
 	int (*close) (struct snd_timer * timer);
+	/* Called after unregistering the timer, outside the registry mutex. */
+	void (*disconnect)(struct snd_timer *timer);
 	unsigned long (*c_resolution) (struct snd_timer * timer);
 	int (*start) (struct snd_timer * timer);
 	int (*stop) (struct snd_timer * timer);

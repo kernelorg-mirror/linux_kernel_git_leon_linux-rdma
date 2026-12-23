@@ -293,8 +293,13 @@ static irqreturn_t snd_ad1816a_interrupt(int irq, void *dev_id)
 	if ((status & AD1816A_CAPTURE_IRQ_PENDING) && chip->capture_substream)
 		snd_pcm_period_elapsed(chip->capture_substream);
 
-	if ((status & AD1816A_TIMER_IRQ_PENDING) && chip->timer)
-		snd_timer_interrupt(chip->timer, chip->timer->sticks);
+	if (status & AD1816A_TIMER_IRQ_PENDING) {
+		/* Pairs with timer open. Disconnect waits for this handler. */
+		struct snd_timer *timer = smp_load_acquire(&chip->timer);
+
+		if (timer)
+			snd_timer_interrupt(timer, timer->sticks);
+	}
 
 	scoped_guard(spinlock, &chip->lock) {
 		snd_ad1816a_out(chip, AD1816A_INTERRUPT_STATUS, 0x00);
@@ -344,14 +349,19 @@ static const struct snd_pcm_hardware snd_ad1816a_capture = {
 static int snd_ad1816a_timer_close(struct snd_timer *timer)
 {
 	struct snd_ad1816a *chip = snd_timer_chip(timer);
+
 	snd_ad1816a_close(chip, AD1816A_MODE_TIMER);
+	WRITE_ONCE(chip->timer, NULL);
 	return 0;
 }
 
 static int snd_ad1816a_timer_open(struct snd_timer *timer)
 {
 	struct snd_ad1816a *chip = snd_timer_chip(timer);
+
 	snd_ad1816a_open(chip, AD1816A_MODE_TIMER);
+	/* The IRQ may see this timer as soon as it is published. */
+	smp_store_release(&chip->timer, timer);
 	return 0;
 }
 
@@ -391,12 +401,21 @@ static int snd_ad1816a_timer_stop(struct snd_timer *timer)
 	return 0;
 }
 
+static void snd_ad1816a_timer_disconnect(struct snd_timer *timer)
+{
+	struct snd_ad1816a *chip = snd_timer_chip(timer);
+
+	WRITE_ONCE(chip->timer, NULL);
+	synchronize_irq(chip->irq);
+}
+
 static const struct snd_timer_hardware snd_ad1816a_timer_table = {
 	.flags =	SNDRV_TIMER_HW_AUTO,
 	.resolution =	10000,
 	.ticks =	65535,
 	.open =		snd_ad1816a_timer_open,
 	.close =	snd_ad1816a_timer_close,
+	.disconnect =	snd_ad1816a_timer_disconnect,
 	.c_resolution =	snd_ad1816a_timer_resolution,
 	.start =	snd_ad1816a_timer_start,
 	.stop =		snd_ad1816a_timer_stop,
@@ -626,7 +645,6 @@ int snd_ad1816a_timer(struct snd_ad1816a *chip, int device)
 		return error;
 	strscpy(timer->name, snd_ad1816a_chip_id(chip));
 	timer->private_data = chip;
-	chip->timer = timer;
 	timer->hw = snd_ad1816a_timer_table;
 	return 0;
 }

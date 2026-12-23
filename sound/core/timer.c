@@ -1162,13 +1162,16 @@ static int snd_timer_dev_disconnect(struct snd_device *device)
 	struct snd_timer *timer = device->device_data;
 	struct snd_timer_instance *ti;
 
-	guard(mutex)(&register_mutex);
-	list_del_init(&timer->device_list);
-	/* wake up pending sleepers */
-	list_for_each_entry(ti, &timer->open_list_head, open_list) {
-		if (ti->disconnect)
-			ti->disconnect(ti);
+	scoped_guard(mutex, &register_mutex) {
+		list_del_init(&timer->device_list);
+		/* wake up pending sleepers */
+		list_for_each_entry(ti, &timer->open_list_head, open_list) {
+			if (ti->disconnect)
+				ti->disconnect(ti);
+		}
 	}
+	if (timer->hw.disconnect)
+		timer->hw.disconnect(timer);
 	return 0;
 }
 
