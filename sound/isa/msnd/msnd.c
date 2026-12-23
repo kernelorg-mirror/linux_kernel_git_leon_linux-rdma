@@ -127,76 +127,94 @@ int snd_msnd_upload_host(struct snd_msnd *dev, const u8 *bin, int len)
 }
 EXPORT_SYMBOL(snd_msnd_upload_host);
 
-static int __snd_msnd_enable_irq(struct snd_msnd *dev)
+static int snd_msnd_start_irq(struct snd_msnd *dev)
 {
 	dev_dbg(dev->card->dev, LOGNAME ": Enabling IRQ\n");
 
-	guard(spinlock_irqsave)(&dev->lock);
-	if (snd_msnd_wait_TXDE(dev) == 0) {
+	scoped_guard(spinlock_irqsave, &dev->lock) {
+		if (snd_msnd_wait_TXDE(dev)) {
+			dev_dbg(dev->card->dev, LOGNAME ": Enable IRQ failed\n");
+			return -EIO;
+		}
+
 		outb(inb(dev->io + HP_ICR) | HPICR_TREQ, dev->io + HP_ICR);
 		if (dev->type == msndClassic)
 			outb(dev->irqid, dev->io + HP_IRQM);
-
 		outb(inb(dev->io + HP_ICR) & ~HPICR_TREQ, dev->io + HP_ICR);
 		outb(inb(dev->io + HP_ICR) | HPICR_RREQ, dev->io + HP_ICR);
-		enable_irq(dev->irq);
 		snd_msnd_init_queue(dev->DSPQ, dev->dspq_data_buff,
 				    dev->dspq_buff_size);
-		return 0;
 	}
-
-	dev_dbg(dev->card->dev, LOGNAME ": Enable IRQ failed\n");
-
-	return -EIO;
+	enable_irq(dev->irq);
+	return 0;
 }
 
-static int __snd_msnd_disable_irq(struct snd_msnd *dev)
+static int snd_msnd_mask_irq(struct snd_msnd *dev)
 {
 	dev_dbg(dev->card->dev, LOGNAME ": Disabling IRQ\n");
 
 	guard(spinlock_irqsave)(&dev->lock);
-	if (snd_msnd_wait_TXDE(dev) == 0) {
-		outb(inb(dev->io + HP_ICR) & ~HPICR_RREQ, dev->io + HP_ICR);
-		if (dev->type == msndClassic)
-			outb(HPIRQ_NONE, dev->io + HP_IRQM);
-		disable_irq(dev->irq);
-		return 0;
+	if (snd_msnd_wait_TXDE(dev)) {
+		dev_dbg(dev->card->dev, LOGNAME ": Disable IRQ failed\n");
+		return -EIO;
 	}
-
-	dev_dbg(dev->card->dev, LOGNAME ": Disable IRQ failed\n");
-
-	return -EIO;
+	outb(inb(dev->io + HP_ICR) & ~HPICR_RREQ, dev->io + HP_ICR);
+	if (dev->type == msndClassic)
+		outb(HPIRQ_NONE, dev->io + HP_IRQM);
+	return 0;
 }
 
 int snd_msnd_enable_irq(struct snd_msnd *dev)
 {
-	if (dev->irq_ref++)
-		return 0;
+	int err;
 
-	return __snd_msnd_enable_irq(dev);
+	guard(mutex)(&dev->irq_mutex);
+	if (dev->irq_suspended)
+		return -EBUSY;
+	if (!dev->irq_ref) {
+		err = snd_msnd_start_irq(dev);
+		if (err)
+			return err;
+	}
+	dev->irq_ref++;
+	return 0;
 }
 EXPORT_SYMBOL(snd_msnd_enable_irq);
 
 int snd_msnd_disable_irq(struct snd_msnd *dev)
 {
-	if (--dev->irq_ref > 0)
+	int err;
+
+	guard(mutex)(&dev->irq_mutex);
+	if (--dev->irq_ref || dev->irq_suspended)
 		return 0;
 
-	if (dev->irq_ref < 0)
-		dev_dbg(dev->card->dev, LOGNAME ": IRQ ref count is %d\n",
-			dev->irq_ref);
-
-	return __snd_msnd_disable_irq(dev);
+	err = snd_msnd_mask_irq(dev);
+	disable_irq(dev->irq);
+	return err;
 }
 EXPORT_SYMBOL(snd_msnd_disable_irq);
 
 int snd_msnd_force_irq(struct snd_msnd *dev, bool enable)
 {
-	if (!dev->irq_ref)
-		return 0;
+	int err;
 
-	return enable ? __snd_msnd_enable_irq(dev) :
-			__snd_msnd_disable_irq(dev);
+	guard(mutex)(&dev->irq_mutex);
+	if (dev->irq_suspended == !enable)
+		return 0;
+	if (dev->irq_ref) {
+		if (enable) {
+			err = snd_msnd_start_irq(dev);
+		} else {
+			err = snd_msnd_mask_irq(dev);
+			if (!err)
+				disable_irq(dev->irq);
+		}
+		if (err)
+			return err;
+	}
+	dev->irq_suspended = !enable;
+	return 0;
 }
 EXPORT_SYMBOL(snd_msnd_force_irq);
 
@@ -464,10 +482,13 @@ static int snd_msnd_playback_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_msnd *chip = snd_pcm_substream_chip(substream);
+	int err;
 
+	err = snd_msnd_enable_irq(chip);
+	if (err)
+		return err;
 	set_bit(F_AUDIO_WRITE_INUSE, &chip->flags);
 	clear_bit(F_WRITING, &chip->flags);
-	snd_msnd_enable_irq(chip);
 
 	runtime->dma_area = (__force void *)chip->mappedbase;
 	runtime->dma_addr = chip->base;
@@ -573,9 +594,13 @@ static int snd_msnd_capture_open(struct snd_pcm_substream *substream)
 {
 	struct snd_pcm_runtime *runtime = substream->runtime;
 	struct snd_msnd *chip = snd_pcm_substream_chip(substream);
+	int err;
 
+	err = snd_msnd_enable_irq(chip);
+	if (err)
+		return err;
 	set_bit(F_AUDIO_READ_INUSE, &chip->flags);
-	snd_msnd_enable_irq(chip);
+
 	runtime->dma_area = (__force void *)chip->mappedbase + 0x3000;
 	runtime->dma_addr = chip->base + 0x3000;
 	runtime->dma_bytes = 0x3000;

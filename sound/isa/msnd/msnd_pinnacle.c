@@ -496,9 +496,15 @@ static int snd_msnd_calibrate_adc(struct snd_msnd *chip, u16 srate)
  */
 static int snd_msnd_mpu401_open(struct snd_mpu401 *mpu)
 {
-	snd_msnd_enable_irq(mpu->private_data);
-	snd_msnd_send_dsp_cmd(mpu->private_data, HDEX_MIDI_IN_START);
-	return 0;
+	int err;
+
+	err = snd_msnd_enable_irq(mpu->private_data);
+	if (err)
+		return err;
+	err = snd_msnd_send_dsp_cmd(mpu->private_data, HDEX_MIDI_IN_START);
+	if (err)
+		snd_msnd_disable_irq(mpu->private_data);
+	return err;
 }
 
 static void snd_msnd_mpu401_close(struct snd_mpu401 *mpu)
@@ -528,6 +534,7 @@ static int snd_msnd_attach(struct snd_card *card)
 	struct snd_msnd *chip = card->private_data;
 	int err;
 
+	mutex_init(&chip->irq_mutex);
 	err = devm_request_irq(card->dev, chip->irq, snd_msnd_interrupt, 0,
 			       card->shortname, chip);
 	if (err < 0) {

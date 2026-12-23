@@ -202,6 +202,7 @@
 #define DAQDS_wFlags		0x0E
 #define DAQDS__size		0x10
 
+#include <linux/mutex.h>
 #include <sound/pcm.h>
 
 struct snd_msnd {
@@ -222,6 +223,8 @@ struct snd_msnd {
 	long io;
 	int memid, irqid;
 	int irq, irq_ref;
+	struct mutex irq_mutex;
+	bool irq_suspended;
 	unsigned long base;
 
 	/* Motorola 56k DSP SMA */
