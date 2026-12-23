@@ -74,6 +74,11 @@ MODULE_PARM_DESC(use_cs4232_midi, "Use CS4232 MPU-401 interface (inaccessibly lo
 static int isa_registered __ro_after_init;
 static int pnp_registered __ro_after_init;
 
+static struct wavefront_config {
+	long pcm_port, mpu_port, synth_port, fm_port;
+	int pcm_irq, mpu_irq, synth_irq, dma1, dma2;
+} pnp_fallback[SNDRV_CARDS] __ro_after_init;
+
 static const struct pnp_card_device_id snd_wavefront_pnpids[] = {
 	/* Tropez */
 	{ .id = "CSC7532", .devs = { { "CSC0000" }, { "CSC0010" }, { "PnPb006" }, { "CSC0004" } } },
@@ -614,6 +619,7 @@ static int snd_wavefront_pnp_detect(struct pnp_card_link *pcard,
 {
 	static int dev;
 	struct snd_card *card __free(snd_card_free) = NULL;
+	const struct wavefront_config *config;
 	int res;
 
 	for ( ; dev < SNDRV_CARDS; dev++) {
@@ -627,10 +633,21 @@ static int snd_wavefront_pnp_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 
+	config = &pnp_fallback[dev];
+	cs4232_pcm_port[dev] = config->pcm_port;
+	cs4232_pcm_irq[dev] = config->pcm_irq;
+	cs4232_mpu_port[dev] = config->mpu_port;
+	cs4232_mpu_irq[dev] = config->mpu_irq;
+	ics2115_port[dev] = config->synth_port;
+	ics2115_irq[dev] = config->synth_irq;
+	fm_port[dev] = config->fm_port;
+	dma1[dev] = config->dma1;
+	dma2[dev] = config->dma2;
+
 	res = snd_wavefront_pnp(dev, card->private_data, pcard, pid);
 	if (res == -EPROBE_DEFER)
 		return res;
-	if (res < 0 && cs4232_pcm_port[dev] == SNDRV_AUTO_PORT) {
+	if (res < 0 && config->pcm_port == SNDRV_AUTO_PORT) {
 		dev_err(card->dev, "isapnp detection failed\n");
 		return -ENODEV;
 	}
@@ -673,6 +690,22 @@ static struct pnp_card_driver wavefront_pnpc_driver = {
 static int __init alsa_card_wavefront_init(void)
 {
 	int err;
+
+#ifdef CONFIG_PNP
+	for (int i = 0; i < SNDRV_CARDS; i++) {
+		pnp_fallback[i] = (struct wavefront_config) {
+			.pcm_port = cs4232_pcm_port[i],
+			.pcm_irq = cs4232_pcm_irq[i],
+			.mpu_port = cs4232_mpu_port[i],
+			.mpu_irq = cs4232_mpu_irq[i],
+			.synth_port = ics2115_port[i],
+			.synth_irq = ics2115_irq[i],
+			.fm_port = fm_port[i],
+			.dma1 = dma1[i],
+			.dma2 = dma2[i],
+		};
+	}
+#endif
 
 	err = isa_register_driver(&snd_wavefront_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP
