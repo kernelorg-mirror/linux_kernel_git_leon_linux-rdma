@@ -6,6 +6,7 @@
 
 #include <asm/dma.h>
 #include <linux/init.h>
+#include <linux/interrupt.h>
 #include <linux/pnp.h>
 #include <linux/err.h>
 #include <linux/isa.h>
@@ -300,6 +301,13 @@ static int snd_sb16_card_new(struct device *devptr, int dev,
 	return 0;
 }
 
+static void snd_sb16_disable_irq(void *data)
+{
+	struct snd_sb *chip = data;
+
+	disable_irq(chip->irq);
+}
+
 static int snd_sb16_probe(struct snd_card *card, int dev)
 {
 	int xirq, xdma8, xdma16;
@@ -358,6 +366,9 @@ static int snd_sb16_probe(struct snd_card *card, int dev)
 					  chip->mpu_port,
 					  MPU401_INFO_IRQ_HOOK, -1,
 					  &chip->rmidi);
+		if (err < 0)
+			return err;
+		err = devm_add_action(&card->card_dev, snd_sb16_disable_irq, chip);
 		if (err < 0)
 			return err;
 		chip->rmidi_callback = snd_mpu401_uart_interrupt;
@@ -459,7 +470,7 @@ static int snd_sb16_resume(struct snd_card *card)
 static int snd_sb16_isa_probe1(int dev, struct device *pdev)
 {
 	struct snd_card_sb16 *acard;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int err;
 
 	err = snd_sb16_card_new(pdev, dev, &card);
@@ -480,7 +491,7 @@ static int snd_sb16_isa_probe1(int dev, struct device *pdev)
 	err = snd_sb16_probe(card, dev);
 	if (err < 0)
 		return err;
-	dev_set_drvdata(pdev, card);
+	dev_set_drvdata(pdev, no_free_ptr(card));
 	return 0;
 }
 
@@ -571,7 +582,7 @@ static int snd_sb16_pnp_detect(struct pnp_card_link *pcard,
 			       const struct pnp_card_device_id *pid)
 {
 	static int dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int res;
 
 	for ( ; dev < SNDRV_CARDS; dev++) {
@@ -586,7 +597,7 @@ static int snd_sb16_pnp_detect(struct pnp_card_link *pcard,
 		res = snd_sb16_probe(card, dev);
 		if (res < 0)
 			return res;
-		pnp_set_card_drvdata(pcard, card);
+		pnp_set_card_drvdata(pcard, no_free_ptr(card));
 		dev++;
 		return 0;
 	}
