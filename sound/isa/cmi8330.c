@@ -103,6 +103,11 @@ MODULE_PARM_DESC(mpuport, "MPU-401 port # for CMI8330/CMI8329 driver.");
 module_param_hw_array(mpuirq, int, irq, NULL, 0444);
 MODULE_PARM_DESC(mpuirq, "IRQ # for CMI8330/CMI8329 MPU-401 port.");
 #ifdef CONFIG_PNP
+static struct {
+	long fmport, mpuport;
+	int mpuirq;
+} pnp_config[SNDRV_CARDS] __ro_after_init;
+
 static int isa_registered __ro_after_init;
 static int pnp_registered __ro_after_init;
 #endif
@@ -347,8 +352,7 @@ static int snd_cmi8330_pnp(int dev, struct snd_cmi8330 *acard,
 	wssport[dev] = pnp_port_start(pdev, 0);
 	wssdma[dev] = pnp_dma(pdev, 0);
 	wssirq[dev] = pnp_irq(pdev, 0);
-	if (pnp_port_start(pdev, 1))
-		fmport[dev] = pnp_port_start(pdev, 1);
+	fmport[dev] = pnp_port_start(pdev, 1) ?: pnp_config[dev].fmport;
 
 	/* allocate SB16 resources */
 	pdev = acard->play;
@@ -374,9 +378,11 @@ static int snd_cmi8330_pnp(int dev, struct snd_cmi8330 *acard,
 	pdev = acard->mpu;
 
 	err = pnp_activate_dev(pdev);
-	if (err < 0)
+	if (err < 0) {
 		dev_err(&pdev->dev, "MPU-401 PnP configure failure: will be disabled\n");
-	else {
+		mpuport[dev] = pnp_config[dev].mpuport;
+		mpuirq[dev] = pnp_config[dev].mpuirq;
+	} else {
 		mpuport[dev] = pnp_port_start(pdev, 0);
 		mpuirq[dev] = pnp_irq(pdev, 0);
 	}
@@ -717,6 +723,13 @@ static int __init alsa_card_cmi8330_init(void)
 {
 	int err;
 
+#ifdef CONFIG_PNP
+	for (int i = 0; i < SNDRV_CARDS; i++) {
+		pnp_config[i].fmport = fmport[i];
+		pnp_config[i].mpuport = mpuport[i];
+		pnp_config[i].mpuirq = mpuirq[i];
+	}
+#endif
 	err = isa_register_driver(&snd_cmi8330_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP
 	if (!err)

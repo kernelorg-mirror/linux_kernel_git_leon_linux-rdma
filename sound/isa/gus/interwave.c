@@ -111,6 +111,7 @@ struct snd_interwave {
 
 
 #ifdef CONFIG_PNP
+static bool use_dma2[SNDRV_CARDS] __ro_after_init;
 static int isa_registered __ro_after_init;
 static int pnp_registered __ro_after_init;
 
@@ -594,7 +595,7 @@ static int snd_interwave_pnp(int dev, struct snd_interwave *iwcard,
 	}
 	port[dev] = pnp_port_start(pdev, 0);
 	dma1[dev] = pnp_dma(pdev, 0);
-	if (dma2[dev] >= 0)
+	if (use_dma2[dev])
 		dma2[dev] = pnp_dma(pdev, 1);
 	irq[dev] = pnp_irq(pdev, 0);
 	dev_dbg(&pdev->dev,
@@ -1009,6 +1010,10 @@ static int __init alsa_card_interwave_init(void)
 {
 	int err;
 
+#ifdef CONFIG_PNP
+	for (int i = 0; i < SNDRV_CARDS; i++)
+		use_dma2[i] = dma2[i] >= 0;
+#endif
 	err = isa_register_driver(&snd_interwave_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP
 	if (!err)

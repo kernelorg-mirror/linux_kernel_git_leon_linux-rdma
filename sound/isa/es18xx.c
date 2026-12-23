@@ -1942,6 +1942,7 @@ module_param_hw_array(dma2, int, dma, NULL, 0444);
 MODULE_PARM_DESC(dma2, "DMA 2 # for ES18xx driver.");
 
 #ifdef CONFIG_PNP
+static bool set_mpu_irq[SNDRV_CARDS] __ro_after_init;
 static int isa_registered __ro_after_init;
 static int pnp_registered __ro_after_init;
 static int pnpc_registered __ro_after_init;
@@ -1970,7 +1971,7 @@ static int snd_audiodrive_pnp_init_main(int dev, struct pnp_dev *pdev)
 		if (ret)
 			return ret;
 		isapnp_write_byte(0x27, pnp_irq(pdev, 0));	/* Hardware Volume IRQ Number */
-		if (mpu_port[dev] != SNDRV_AUTO_PORT)
+		if (set_mpu_irq[dev])
 			isapnp_write_byte(0x28, pnp_irq(pdev, 0)); /* MPU-401 IRQ Number */
 		isapnp_write_byte(0x72, pnp_irq(pdev, 0));	/* second IRQ */
 		isapnp_cfg_end();
@@ -2332,6 +2333,10 @@ static int __init alsa_card_es18xx_init(void)
 {
 	int err;
 
+#ifdef CONFIG_PNP
+	for (int i = 0; i < SNDRV_CARDS; i++)
+		set_mpu_irq[i] = mpu_port[i] != SNDRV_AUTO_PORT;
+#endif
 	err = isa_register_driver(&snd_es18xx_isa_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP
 	if (!err)

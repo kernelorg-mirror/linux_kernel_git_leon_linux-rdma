@@ -69,6 +69,13 @@ module_param_hw_array(dma2, int, dma, NULL, 0444);
 MODULE_PARM_DESC(dma2, "DMA2 # for " IDENT " driver.");
 
 #ifdef CONFIG_PNP
+static struct {
+	long cport;
+	long mpu_port;
+	int mpu_irq;
+	bool fm_enabled;
+} pnp_config[SNDRV_CARDS] __ro_after_init;
+
 static int isa_registered __ro_after_init;
 static int pnpc_registered __ro_after_init;
 static int pnp_registered __ro_after_init;
@@ -207,8 +214,11 @@ static int snd_cs423x_pnp_init_wss(int dev, struct pnp_dev *pdev)
 		dev_err(&pdev->dev, IDENT " WSS PnP configure failed for WSS (out of resources?)\n");
 		return -EBUSY;
 	}
+	cport[dev] = pnp_config[dev].cport;
+	mpu_port[dev] = pnp_config[dev].mpu_port;
+	mpu_irq[dev] = pnp_config[dev].mpu_irq;
 	port[dev] = pnp_port_start(pdev, 0);
-	if (fm_port[dev] > 0)
+	if (pnp_config[dev].fm_enabled)
 		fm_port[dev] = pnp_port_start(pdev, 1);
 	sb_port[dev] = pnp_port_start(pdev, 2);
 	irq[dev] = pnp_irq(pdev, 0);
@@ -610,6 +620,14 @@ static int __init alsa_card_cs423x_init(void)
 {
 	int err;
 
+#ifdef CONFIG_PNP
+	for (int i = 0; i < SNDRV_CARDS; i++) {
+		pnp_config[i].cport = cport[i];
+		pnp_config[i].mpu_port = mpu_port[i];
+		pnp_config[i].mpu_irq = mpu_irq[i];
+		pnp_config[i].fm_enabled = fm_port[i] > 0;
+	}
+#endif
 	err = isa_register_driver(&cs423x_isa_driver, SNDRV_CARDS);
 #ifdef CONFIG_PNP
 	if (!err)
