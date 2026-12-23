@@ -235,7 +235,11 @@ static int snd_card_sb16_pnp(int dev, struct snd_card_sb16 *acard,
 		return PTR_ERR(acard->dev);
 
 #ifdef SNDRV_SBAWE_EMU8000
-	acard->devwt = pnp_request_card_device(card, id->devs[1].id, acard->dev);
+	pdev = pnp_request_card_device_err(card, id->devs[1].id, acard->dev);
+	if (PTR_ERR(pdev) == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
+	if (!IS_ERR(pdev))
+		acard->devwt = pdev;
 #endif
 	/* Audio initialization */
 	pdev = acard->dev;

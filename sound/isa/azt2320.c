@@ -91,7 +91,11 @@ static int snd_card_azt2320_pnp(int dev, struct snd_card_azt2320 *acard,
 	if (IS_ERR(acard->dev))
 		return PTR_ERR(acard->dev);
 
-	acard->devmpu = pnp_request_card_device(card, id->devs[1].id, NULL);
+	pdev = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (pdev == ERR_PTR(-EPROBE_DEFER))
+		return -EPROBE_DEFER;
+	if (!IS_ERR(pdev))
+		acard->devmpu = pdev;
 
 	pdev = acard->dev;
 

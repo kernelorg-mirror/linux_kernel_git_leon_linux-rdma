@@ -76,12 +76,16 @@ MODULE_DEVICE_TABLE(pnp_card, snd_ad1816a_pnpids);
 static int snd_card_ad1816a_pnp(int dev, struct pnp_card_link *card,
 				const struct pnp_card_device_id *id)
 {
-	struct pnp_dev *pdev;
+	struct pnp_dev *pdev, *mpu;
 	int err;
 
 	pdev = pnp_request_card_device_err(card, id->devs[0].id, NULL);
 	if (IS_ERR(pdev))
 		return PTR_ERR(pdev);
+
+	mpu = pnp_request_card_device_err(card, id->devs[1].id, NULL);
+	if (mpu == ERR_PTR(-EPROBE_DEFER))
+		return -EPROBE_DEFER;
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {
@@ -95,20 +99,19 @@ static int snd_card_ad1816a_pnp(int dev, struct pnp_card_link *card,
 	dma2[dev] = pnp_dma(pdev, 1);
 	irq[dev] = pnp_irq(pdev, 0);
 
-	pdev = pnp_request_card_device(card, id->devs[1].id, NULL);
-	if (pdev == NULL) {
+	if (IS_ERR(mpu)) {
 		mpu_port[dev] = -1;
 		pr_warn("MPU401 device busy, skipping.\n");
 		return 0;
 	}
 
-	err = pnp_activate_dev(pdev);
+	err = pnp_activate_dev(mpu);
 	if (err < 0) {
-		dev_err(&pdev->dev, "MPU401 PnP configure failure\n");
+		dev_err(&mpu->dev, "MPU401 PnP configure failure\n");
 		mpu_port[dev] = -1;
 	} else {
-		mpu_port[dev] = pnp_port_start(pdev, 0);
-		mpu_irq[dev] = pnp_irq(pdev, 0);
+		mpu_port[dev] = pnp_port_start(mpu, 0);
+		mpu_irq[dev] = pnp_irq(mpu, 0);
 	}
 
 	return 0;

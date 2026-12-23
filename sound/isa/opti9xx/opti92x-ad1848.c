@@ -483,7 +483,7 @@ __skip_base:
 #endif /* OPTi93X */
 
 __skip_resources:
-	if (chip->hardware > OPTi9XX_HW_82C928) {
+	if (chip->hardware > OPTi9XX_HW_82C928 && mpu_irq >= 0) {
 		switch (mpu_port) {
 		case 0:
 		case -1:
@@ -718,7 +718,7 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 {
 	struct pnp_dev *pdev;
 	int err;
-	struct pnp_dev *devmpu;
+	struct pnp_dev *devmpu = NULL;
 #ifndef OPTi93X
 	struct pnp_dev *devmc;
 #endif
@@ -732,6 +732,14 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 	if (IS_ERR(devmc))
 		return PTR_ERR(devmc);
 #endif
+
+	if (mpu_port > 0) {
+		devmpu = pnp_request_card_device_err(card, pid->devs[1].id, NULL);
+		if (PTR_ERR(devmpu) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+	} else {
+		mpu_irq = -1;
+	}
 
 	err = pnp_activate_dev(pdev);
 	if (err < 0) {
@@ -767,9 +775,7 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 	dma2 = pnp_dma(pdev, 1);
 #endif	/* CS4231 || OPTi93X */
 
-	devmpu = pnp_request_card_device(card, pid->devs[1].id, NULL);
-
-	if (devmpu && mpu_port > 0) {
+	if (!IS_ERR_OR_NULL(devmpu)) {
 		err = pnp_activate_dev(devmpu);
 		if (err < 0) {
 			dev_err(chip->card->dev, "MPU401 pnp configure failure\n");
