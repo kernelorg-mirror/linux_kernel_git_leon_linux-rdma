@@ -1702,6 +1702,17 @@ static int snd_es18xx_resume(struct snd_card *card)
 }
 #endif /* CONFIG_PM */
 
+static void snd_es18xx_disable_mpu_irq(void *data)
+{
+	struct snd_es18xx *chip = data;
+
+	if (chip->caps & ES18XX_CONTROL)
+		snd_es18xx_mixer_bits(chip, 0x64, 0x40, 0);
+	else
+		/* Keep the MPU enabled without an IRQ. Bit 2 restarts configuration. */
+		snd_es18xx_mixer_bits(chip, 0x40, 0xe4, 0x20);
+}
+
 static int snd_es18xx_new_device(struct snd_card *card,
 				 unsigned long port,
 				 unsigned long mpu_port,
@@ -1725,8 +1736,8 @@ static int snd_es18xx_new_device(struct snd_card *card,
 		return -EBUSY;
 	}
 
-	if (devm_request_irq(card->dev, irq, snd_es18xx_interrupt, 0, "ES18xx",
-			     (void *) card)) {
+	if (devm_request_irq(&card->card_dev, irq, snd_es18xx_interrupt, 0,
+			     "ES18xx", card)) {
 		dev_err(card->dev, "unable to grab IRQ %d\n", irq);
 		return -EBUSY;
 	}
@@ -1748,7 +1759,10 @@ static int snd_es18xx_new_device(struct snd_card *card,
 
 	if (snd_es18xx_probe(card, chip, mpu_port, fm_port) < 0)
 		return -ENODEV;
-        return 0;
+	if (mpu_port > 0 && mpu_port != SNDRV_AUTO_PORT)
+		return devm_add_action_or_reset(&card->card_dev,
+						snd_es18xx_disable_mpu_irq, chip);
+	return 0;
 }
 
 static int snd_es18xx_mixer(struct snd_card *card)
@@ -2111,7 +2125,7 @@ static int snd_es18xx_isa_match(struct device *pdev, unsigned int dev)
 
 static int snd_es18xx_isa_probe1(int dev, struct device *devptr)
 {
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int err;
 
 	err = snd_es18xx_card_new(devptr, dev, &card);
@@ -2120,7 +2134,7 @@ static int snd_es18xx_isa_probe1(int dev, struct device *devptr)
 	err = snd_audiodrive_probe(card, dev);
 	if (err < 0)
 		return err;
-	dev_set_drvdata(devptr, card);
+	dev_set_drvdata(devptr, no_free_ptr(card));
 	return 0;
 }
 
@@ -2201,7 +2215,7 @@ static int snd_audiodrive_pnp_detect(struct pnp_dev *pdev,
 {
 	static int dev;
 	int err;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 
 	if (pnp_device_is_isapnp(pdev))
 		return -ENOENT;	/* we have another procedure - card */
@@ -2221,9 +2235,14 @@ static int snd_audiodrive_pnp_detect(struct pnp_dev *pdev,
 	err = snd_audiodrive_probe(card, dev);
 	if (err < 0)
 		return err;
-	pnp_set_drvdata(pdev, card);
+	pnp_set_drvdata(pdev, no_free_ptr(card));
 	dev++;
 	return 0;
+}
+
+static void snd_audiodrive_pnp_remove(struct pnp_dev *pdev)
+{
+	snd_card_disconnect(pnp_get_drvdata(pdev));
 }
 
 #ifdef CONFIG_PM
@@ -2241,6 +2260,7 @@ static struct pnp_driver es18xx_pnp_driver = {
 	.name = "es18xx-pnpbios",
 	.id_table = snd_audiodrive_pnpbiosids,
 	.probe = snd_audiodrive_pnp_detect,
+	.remove = snd_audiodrive_pnp_remove,
 #ifdef CONFIG_PM
 	.suspend = snd_audiodrive_pnp_suspend,
 	.resume = snd_audiodrive_pnp_resume,
@@ -2251,7 +2271,7 @@ static int snd_audiodrive_pnpc_detect(struct pnp_card_link *pcard,
 				      const struct pnp_card_device_id *pid)
 {
 	static int dev;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int res;
 
 	for ( ; dev < SNDRV_CARDS; dev++) {
@@ -2272,9 +2292,14 @@ static int snd_audiodrive_pnpc_detect(struct pnp_card_link *pcard,
 	if (res < 0)
 		return res;
 
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	dev++;
 	return 0;
+}
+
+static void snd_audiodrive_pnpc_remove(struct pnp_card_link *pcard)
+{
+	snd_card_disconnect(pnp_get_card_drvdata(pcard));
 }
 
 #ifdef CONFIG_PM
@@ -2295,6 +2320,7 @@ static struct pnp_card_driver es18xx_pnpc_driver = {
 	.name = "es18xx",
 	.id_table = snd_audiodrive_pnpids,
 	.probe = snd_audiodrive_pnpc_detect,
+	.remove = snd_audiodrive_pnpc_remove,
 #ifdef CONFIG_PM
 	.suspend	= snd_audiodrive_pnpc_suspend,
 	.resume		= snd_audiodrive_pnpc_resume,
