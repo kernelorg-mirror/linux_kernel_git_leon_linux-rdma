@@ -648,6 +648,13 @@ static int snd_interwave_probe_gus(struct snd_card *card, int dev,
 			      0, 32, pcm_channels[dev], effect[dev], gusp);
 }
 
+static void snd_interwave_disable_irq(void *data)
+{
+	struct snd_interwave *iwcard = data;
+
+	disable_irq(iwcard->irq);
+}
+
 static int snd_interwave_probe(struct snd_card *card, int dev,
 			       struct snd_gus_card *gus)
 {
@@ -688,6 +695,10 @@ static int snd_interwave_probe(struct snd_card *card, int dev,
 	}
 	iwcard->irq = xirq;
 	card->sync_irq = iwcard->irq;
+	err = devm_add_action_or_reset(&card->card_dev, snd_interwave_disable_irq,
+				       iwcard);
+	if (err)
+		return err;
 
 	err = snd_wss_create(card,
 			     gus->gf1.port + 0x10c, -1, xirq,
@@ -843,8 +854,10 @@ static int snd_interwave_isa_probe(struct device *pdev,
 		return err;
 
 	err = snd_interwave_probe(card, dev, gus);
-	if (err < 0)
+	if (err < 0) {
+		snd_card_free(card);
 		return err;
+	}
 
 	dev_set_drvdata(pdev, card);
 	return 0;
