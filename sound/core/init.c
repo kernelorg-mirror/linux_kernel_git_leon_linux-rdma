@@ -269,6 +269,42 @@ int snd_devm_card_new(struct device *parent, int idx, const char *xid,
 }
 EXPORT_SYMBOL_GPL(snd_devm_card_new);
 
+static void snd_card_put_slot(void *data)
+{
+	bool *used = data;
+
+	guard(mutex)(&snd_card_mutex);
+	*used = false;
+}
+
+/**
+ * snd_devm_card_get_slot - reserve a driver's module parameter slot
+ * @dev: device that owns the reservation
+ * @used: driver's array of SNDRV_CARDS slot reservations
+ * @enable: enabled slots
+ * @isapnp: slots selected for ISA PnP, or NULL for all enabled slots
+ *
+ * Return: The reserved slot index, or a negative error code.
+ */
+int snd_devm_card_get_slot(struct device *dev, bool *used, const bool *enable,
+			   const bool *isapnp)
+{
+	int i, err;
+
+	guard(mutex)(&snd_card_mutex);
+	for (i = 0; i < SNDRV_CARDS; i++) {
+		if (used[i] || !enable[i] || (isapnp && !isapnp[i]))
+			continue;
+		err = devm_add_action(dev, snd_card_put_slot, &used[i]);
+		if (err)
+			return err;
+		used[i] = true;
+		return i;
+	}
+	return -ENODEV;
+}
+EXPORT_SYMBOL_GPL(snd_devm_card_get_slot);
+
 static int snd_card_init(struct snd_card *card, struct device *parent,
 			 int idx, const char *xid, struct module *module,
 			 size_t extra_size)

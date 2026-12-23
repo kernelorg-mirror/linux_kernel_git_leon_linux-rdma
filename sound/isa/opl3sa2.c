@@ -703,21 +703,19 @@ static int snd_opl3sa2_probe(struct snd_card *card, int dev)
 }
 
 #ifdef CONFIG_PNP
+static bool used_slots[SNDRV_CARDS];
+
 static int snd_opl3sa2_pnp_detect(struct pnp_dev *pdev,
 				  const struct pnp_device_id *id)
 {
-	static int dev;
-	int err;
+	int dev, err;
 	struct snd_card *card __free(snd_card_free) = NULL;
 
 	if (pnp_device_is_isapnp(pdev))
 		return -ENOENT;	/* we have another procedure - card */
-	for (; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev >= SNDRV_CARDS)
-		return -ENODEV;
+	dev = snd_devm_card_get_slot(&pdev->dev, used_slots, enable, isapnp);
+	if (dev < 0)
+		return dev;
 
 	err = snd_opl3sa2_card_new(&pdev->dev, dev, &card);
 	if (err < 0)
@@ -729,7 +727,6 @@ static int snd_opl3sa2_pnp_detect(struct pnp_dev *pdev,
 	if (err < 0)
 		return err;
 	pnp_set_drvdata(pdev, no_free_ptr(card));
-	dev++;
 	return 0;
 }
 

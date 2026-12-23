@@ -498,23 +498,21 @@ static struct isa_driver cs423x_isa_driver = {
 
 
 #ifdef CONFIG_PNP
+static bool used_slots[SNDRV_CARDS];
+
 static int snd_cs423x_pnpbios_detect(struct pnp_dev *pdev,
 				     const struct pnp_device_id *id)
 {
-	static int dev;
-	int err;
+	int dev, err;
 	struct snd_card *card;
 	struct pnp_dev *cdev, *iter;
 	char cid[PNP_ID_LEN];
 
 	if (pnp_device_is_isapnp(pdev))
 		return -ENOENT;	/* we have another procedure - card */
-	for (; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev >= SNDRV_CARDS)
-		return -ENODEV;
+	dev = snd_devm_card_get_slot(&pdev->dev, used_slots, enable, isapnp);
+	if (dev < 0)
+		return dev;
 
 	/* prepare second id */
 	strscpy(cid, pdev->id[0].id);
@@ -538,7 +536,6 @@ static int snd_cs423x_pnpbios_detect(struct pnp_dev *pdev,
 	if (err < 0)
 		return err;
 	pnp_set_drvdata(pdev, card);
-	dev++;
 	return 0;
 }
 

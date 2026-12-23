@@ -310,6 +310,8 @@ void snd_mixer_oss_notify(struct snd_card *card, int cmd);
 int snd_card_new(struct device *parent, int idx, const char *xid,
 		 struct module *module, int extra_size,
 		 struct snd_card **card_ret);
+int snd_devm_card_get_slot(struct device *dev, bool *used, const bool *enable,
+			   const bool *isapnp);
 int snd_devm_card_new(struct device *parent, int idx, const char *xid,
 		      struct module *module, size_t extra_size,
 		      struct snd_card **card_ret);
