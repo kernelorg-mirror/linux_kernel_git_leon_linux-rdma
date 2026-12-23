@@ -277,10 +277,8 @@ static struct snd_rawmidi *snd_wavefront_new_midi(struct snd_card *card,
 
 {
 	struct snd_rawmidi *rmidi;
-	static int first = 1;
 
-	if (first) {
-		first = 0;
+	if (mpu == internal_mpu) {
 		acard->wavefront.midi.base = port;
 		if (snd_wavefront_midi_start (acard)) {
 			dev_err(card->dev, "cannot initialize MIDI interface\n");
