@@ -1651,7 +1651,7 @@ bool device_links_busy(struct device *dev)
  * @upstream: Link that requires @dev to unbind, if any.
  *
  * Walk the list of links to consumers for @dev and if any of them is in the
- * "consumer probe" state, wait for all device probes in progress to complete.
+ * "consumer probe" state, wait for the consumer to finish probing.
  *
  * Keep an active link busy until the consumer releases it, so that concurrent
  * attempts to detach the supplier also wait for the consumer.  Inactive links
@@ -1679,9 +1679,18 @@ start:
 
 		status = link->status;
 		if (status == DL_STATE_CONSUMER_PROBE) {
+			bool probing;
+
+			get_device(&link->link_dev);
 			device_links_write_unlock();
 
-			wait_for_device_probe();
+			scoped_guard(device, link->consumer)
+				probing = READ_ONCE(link->status) == DL_STATE_CONSUMER_PROBE;
+			put_device(&link->link_dev);
+
+			/* Some manual bindings run without the consumer lock. */
+			if (probing)
+				wait_for_device_probe();
 			goto start;
 		}
 		if (status == DL_STATE_ACTIVE) {
