@@ -1349,7 +1349,8 @@ EXPORT_SYMBOL_GPL(driver_attach);
  * __device_release_driver() must be called with @dev lock held.
  * When called for a USB interface, @dev->parent lock must be held as well.
  */
-static void __device_release_driver(struct device *dev, struct device *parent)
+static void __device_release_driver(struct device *dev, struct device *parent,
+				    const struct device_link *link)
 {
 	struct device_driver *drv;
 
@@ -1360,7 +1361,7 @@ static void __device_release_driver(struct device *dev, struct device *parent)
 		while (device_links_busy(dev)) {
 			__device_driver_unlock(dev, parent);
 
-			device_links_unbind_consumers(dev);
+			device_links_unbind_consumers(dev, link);
 
 			__device_driver_lock(dev, parent);
 			/*
@@ -1368,7 +1369,8 @@ static void __device_release_driver(struct device *dev, struct device *parent)
 			 * have released the driver successfully while this one
 			 * was waiting, so check for that.
 			 */
-			if (dev->driver != drv) {
+			if (dev->links.status != DL_DEV_UNBINDING || dev->driver != drv ||
+			    (link && !READ_ONCE(link->consumer_unbind_pending))) {
 				pm_runtime_put(dev);
 				return;
 			}
@@ -1396,14 +1398,24 @@ static void __device_release_driver(struct device *dev, struct device *parent)
 	}
 }
 
-void device_release_driver_internal(struct device *dev,
-				    const struct device_driver *drv,
-				    struct device *parent)
+void device_link_release_consumer(struct device_link *link)
+{
+	struct device *consumer = link->consumer;
+
+	__device_driver_lock(consumer, consumer->parent);
+	if (READ_ONCE(link->consumer_unbind_pending))
+		__device_release_driver(consumer, consumer->parent, link);
+	__device_driver_unlock(consumer, consumer->parent);
+}
+
+static void device_release_driver_internal(struct device *dev,
+					   const struct device_driver *drv,
+					   struct device *parent)
 {
 	__device_driver_lock(dev, parent);
 
 	if (!drv || drv == dev->driver)
-		__device_release_driver(dev, parent);
+		__device_release_driver(dev, parent, NULL);
 
 	__device_driver_unlock(dev, parent);
 }

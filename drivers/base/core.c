@@ -1506,6 +1506,7 @@ static void __device_links_no_driver(struct device *dev)
 		if (!device_link_test(link, DL_FLAG_MANAGED))
 			continue;
 
+		WRITE_ONCE(link->consumer_unbind_pending, false);
 		if (device_link_test(link, DL_FLAG_AUTOREMOVE_CONSUMER)) {
 			device_link_drop_managed(link);
 			continue;
@@ -1647,24 +1648,27 @@ bool device_links_busy(struct device *dev)
 /**
  * device_links_unbind_consumers - Force unbind consumers of the given device.
  * @dev: Device to unbind the consumers of.
+ * @upstream: Link that requires @dev to unbind, if any.
  *
  * Walk the list of links to consumers for @dev and if any of them is in the
- * "consumer probe" state, wait for all device probes in progress to complete
- * and start over.
+ * "consumer probe" state, wait for all device probes in progress to complete.
  *
- * If that's not the case, change the status of the link to "supplier unbind"
- * and check if the link was in the "active" state.  If so, force the consumer
- * driver to unbind and start over (the consumer will not re-probe as we have
- * changed the state of the link already).
+ * Keep an active link busy until the consumer releases it, so that concurrent
+ * attempts to detach the supplier also wait for the consumer.  Inactive links
+ * are marked to prevent the consumer from probing while the supplier unbinds.
  *
  * Links without the DL_FLAG_MANAGED flag set are ignored.
  */
-void device_links_unbind_consumers(struct device *dev)
+void device_links_unbind_consumers(struct device *dev,
+				  const struct device_link *upstream)
 {
 	struct device_link *link;
 
- start:
+start:
 	device_links_write_lock();
+	if (dev->links.status != DL_DEV_UNBINDING ||
+	    (upstream && !upstream->consumer_unbind_pending))
+		goto out;
 
 	list_for_each_entry(link, &dev->links.consumers, s_node) {
 		enum device_link_state status;
@@ -1680,21 +1684,19 @@ void device_links_unbind_consumers(struct device *dev)
 			wait_for_device_probe();
 			goto start;
 		}
-		WRITE_ONCE(link->status, DL_STATE_SUPPLIER_UNBIND);
 		if (status == DL_STATE_ACTIVE) {
-			struct device *consumer = link->consumer;
-
-			get_device(consumer);
-
+			WRITE_ONCE(link->consumer_unbind_pending, true);
+			get_device(&link->link_dev);
 			device_links_write_unlock();
 
-			device_release_driver_internal(consumer, NULL,
-						       consumer->parent);
-			put_device(consumer);
+			device_link_release_consumer(link);
+			put_device(&link->link_dev);
 			goto start;
 		}
+		WRITE_ONCE(link->status, DL_STATE_SUPPLIER_UNBIND);
 	}
 
+out:
 	device_links_write_unlock();
 }
 

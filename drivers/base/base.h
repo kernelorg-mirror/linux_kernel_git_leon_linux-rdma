@@ -163,8 +163,6 @@ bool bus_is_registered(const struct bus_type *bus);
 
 int bus_add_driver(struct device_driver *drv);
 void bus_remove_driver(struct device_driver *drv);
-void device_release_driver_internal(struct device *dev, const struct device_driver *drv,
-				    struct device *parent);
 
 void driver_detach(const struct device_driver *drv);
 void driver_deferred_probe_del(struct device *dev);
@@ -291,7 +289,9 @@ void device_links_driver_bound(struct device *dev);
 void device_links_driver_cleanup(struct device *dev);
 void device_links_no_driver(struct device *dev);
 bool device_links_busy(struct device *dev);
-void device_links_unbind_consumers(struct device *dev);
+void device_links_unbind_consumers(struct device *dev,
+				  const struct device_link *upstream);
+void device_link_release_consumer(struct device_link *link);
 bool device_link_flag_is_sync_state_only(u32 flags);
 void fw_devlink_drivers_done(void);
 void fw_devlink_probing_done(void);

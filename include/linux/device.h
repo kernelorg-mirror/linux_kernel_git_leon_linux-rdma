@@ -860,6 +860,7 @@ __create_dev_flag_accessors(swnode_notified, DEV_FLAG_SWNODE_NOTIFIED);
  * @kref: Count repeated addition of the same link.
  * @rm_work: Work structure used for removing the link.
  * @supplier_preactivated: Supplier has been made active before consumer probe.
+ * @consumer_unbind_pending: Supplier requested removal of this consumer binding.
  */
 struct device_link {
 	struct device *supplier;
@@ -873,6 +874,7 @@ struct device_link {
 	struct kref kref;
 	struct work_struct rm_work;
 	bool supplier_preactivated; /* Owned by consumer probe. */
+	bool consumer_unbind_pending;
 };
 
 #define kobj_to_dev(__kobj)	container_of_const(__kobj, struct device, kobj)
