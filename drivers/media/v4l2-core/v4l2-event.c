@@ -34,7 +34,7 @@ static int __v4l2_event_dequeue(struct v4l2_fh *fh, struct v4l2_event *event)
 
 	if (list_empty(&fh->available)) {
 		spin_unlock_irqrestore(&fh->vdev->fh_lock, flags);
-		return -ENOENT;
+		return video_is_registered(fh->vdev) ? -ENOENT : -ENODEV;
 	}
 
 	WARN_ON(fh->navailable == 0);
@@ -76,8 +76,6 @@ int v4l2_event_dequeue(struct v4l2_fh *fh, struct v4l2_event *event,
 			break;
 
 		ret = __v4l2_event_dequeue(fh, event);
-		if (ret == -ENOENT && !video_is_registered(fh->vdev))
-			ret = -ENODEV;
 	} while (ret == -ENOENT);
 
 	if (fh->vdev->lock)
