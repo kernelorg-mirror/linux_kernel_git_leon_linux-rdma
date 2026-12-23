@@ -1323,6 +1323,32 @@ static void device_link_drop_managed(struct device_link *link)
 	kref_put(&link->kref, __device_link_del);
 }
 
+/**
+ * device_link_remove_on_probe - Give up a supplier during consumer probe
+ * @consumer: Probing device, with its device lock held.
+ * @supplier: Supplier whose link was acquired by this probe.
+ *
+ * The caller must be the sole owner of the managed dependency and must
+ * have stopped using the supplier. Only a link acquired with
+ * DL_FLAG_AUTOREMOVE_CONSUMER can be cancelled.
+ */
+void device_link_remove_on_probe(struct device *consumer, struct device *supplier)
+{
+	struct device_link *link;
+
+	device_lock_assert(consumer);
+	device_links_write_lock();
+	list_for_each_entry(link, &consumer->links.suppliers, c_node) {
+		if (link->supplier != supplier)
+			continue;
+		if (!WARN_ON(link->status != DL_STATE_CONSUMER_PROBE ||
+			     !device_link_test(link, DL_FLAG_AUTOREMOVE_CONSUMER)))
+			device_link_drop_managed(link);
+		break;
+	}
+	device_links_write_unlock();
+}
+
 static ssize_t waiting_for_supplier_show(struct device *dev,
 					 const struct device_attribute *attr,
 					 char *buf)
