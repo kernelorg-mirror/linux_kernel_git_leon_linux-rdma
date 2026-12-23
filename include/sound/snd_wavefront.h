@@ -23,14 +23,13 @@ typedef enum { internal_mpu = 0, external_mpu = 1 } snd_wavefront_mpu_id;
 struct _snd_wavefront_midi {
         unsigned long            base;        /* I/O port address */
 	char                     isvirtual;   /* doing virtual MIDI stuff ? */
-	char			 istimer;     /* timer is used */
+	bool                     suspended;
         snd_wavefront_mpu_id     output_mpu;  /* most-recently-used */
         snd_wavefront_mpu_id     input_mpu;   /* most-recently-used */
         unsigned int             mode[2];     /* MPU401_MODE_XXX */
 	struct snd_rawmidi_substream	 *substream_output[2];
 	struct snd_rawmidi_substream	 *substream_input[2];
 	struct timer_list	 timer;
-	snd_wavefront_card_t	 *timer_card;
         spinlock_t               virtual;     /* protects isvirtual */
 };
 
@@ -41,6 +40,8 @@ struct _snd_wavefront_midi {
 
 extern const struct snd_rawmidi_ops snd_wavefront_midi_output;
 extern const struct snd_rawmidi_ops snd_wavefront_midi_input;
+
+int snd_wavefront_midi_init(struct snd_card *card);
 
 extern void   snd_wavefront_midi_enable_virtual (snd_wavefront_card_t *);
 extern void   snd_wavefront_midi_disable_virtual (snd_wavefront_card_t *);

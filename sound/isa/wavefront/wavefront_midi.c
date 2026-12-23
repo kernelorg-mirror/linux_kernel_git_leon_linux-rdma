@@ -109,6 +109,20 @@ get_wavefront_midi (struct snd_rawmidi_substream *substream)
 	return &acard->wavefront.midi;
 }
 
+static bool snd_wavefront_midi_output_active(snd_wavefront_midi_t *midi)
+{
+	return (midi->mode[internal_mpu] | midi->mode[external_mpu]) &
+	       MPU401_MODE_OUTPUT_TRIGGER;
+}
+
+static void snd_wavefront_midi_output_stop(snd_wavefront_midi_t *midi,
+					   snd_wavefront_mpu_id mpu)
+{
+	midi->mode[mpu] &= ~MPU401_MODE_OUTPUT_TRIGGER;
+	if (!snd_wavefront_midi_output_active(midi))
+		timer_delete(&midi->timer);
+}
+
 static void snd_wavefront_midi_output_write(snd_wavefront_card_t *card)
 {
 	snd_wavefront_midi_t *midi = &card->wavefront.midi;
@@ -152,11 +166,7 @@ static void snd_wavefront_midi_output_write(snd_wavefront_card_t *card)
 					write_data(midi, midi_byte);
 				max--;
 			} else {
-				if (midi->istimer) {
-					if (--midi->istimer <= 0)
-						timer_delete(&midi->timer);
-				}
-				midi->mode[midi->output_mpu] &= ~MPU401_MODE_OUTPUT_TRIGGER;
+				snd_wavefront_midi_output_stop(midi, midi->output_mpu);
 				goto __second;
 			}
 		} else {
@@ -202,11 +212,7 @@ static void snd_wavefront_midi_output_write(snd_wavefront_card_t *card)
 				max--;
 			} else {
 			      __timer:
-				if (midi->istimer) {
-					if (--midi->istimer <= 0)
-						timer_delete(&midi->timer);
-				}
-				midi->mode[mpu] &= ~MPU401_MODE_OUTPUT_TRIGGER;
+				snd_wavefront_midi_output_stop(midi, mpu);
 				return;
 			}
 		} else {
@@ -333,13 +339,30 @@ static void snd_wavefront_midi_input_trigger(struct snd_rawmidi_substream *subst
 
 static void snd_wavefront_midi_output_timer(struct timer_list *t)
 {
-	snd_wavefront_midi_t *midi = timer_container_of(midi, t, timer);
-	snd_wavefront_card_t *card = midi->timer_card;
-	
+	snd_wavefront_card_t *card = timer_container_of(card, t, wavefront.midi.timer);
+	snd_wavefront_midi_t *midi = &card->wavefront.midi;
+
 	scoped_guard(spinlock_irqsave, &midi->virtual) {
-		mod_timer(&midi->timer, 1 + jiffies);
+		if (midi->suspended || !snd_wavefront_midi_output_active(midi))
+			return;
+		mod_timer(t, 1 + jiffies);
 	}
 	snd_wavefront_midi_output_write(card);
+}
+
+static void snd_wavefront_midi_shutdown(void *data)
+{
+	timer_shutdown_sync(data);
+}
+
+int snd_wavefront_midi_init(struct snd_card *card)
+{
+	snd_wavefront_card_t *acard = card->private_data;
+	snd_wavefront_midi_t *midi = &acard->wavefront.midi;
+
+	timer_setup(&midi->timer, snd_wavefront_midi_output_timer, 0);
+	return devm_add_action(&card->card_dev, snd_wavefront_midi_shutdown,
+			       &midi->timer);
 }
 
 static void snd_wavefront_midi_output_trigger(struct snd_rawmidi_substream *substream, int up)
@@ -360,24 +383,20 @@ static void snd_wavefront_midi_output_trigger(struct snd_rawmidi_substream *subs
 		return;
 
 	scoped_guard(spinlock_irqsave, &midi->virtual) {
-		if (up) {
-			if ((midi->mode[mpu] & MPU401_MODE_OUTPUT_TRIGGER) == 0) {
-				if (!midi->istimer) {
-					timer_setup(&midi->timer,
-						    snd_wavefront_midi_output_timer,
-						    0);
-					mod_timer(&midi->timer, 1 + jiffies);
-				}
-				midi->istimer++;
-				midi->mode[mpu] |= MPU401_MODE_OUTPUT_TRIGGER;
-			}
-		} else {
-			midi->mode[mpu] &= ~MPU401_MODE_OUTPUT_TRIGGER;
+		bool active = snd_wavefront_midi_output_active(midi);
+
+		if (!up) {
+			snd_wavefront_midi_output_stop(midi, mpu);
+			return;
 		}
+		midi->mode[mpu] |= MPU401_MODE_OUTPUT_TRIGGER;
+		if (midi->suspended)
+			return;
+		if (!active)
+			mod_timer(&midi->timer, 1 + jiffies);
 	}
 
-	if (up)
-		snd_wavefront_midi_output_write((snd_wavefront_card_t *)substream->rmidi->card->private_data);
+	snd_wavefront_midi_output_write(substream->rmidi->card->private_data);
 }
 
 void
@@ -449,13 +468,9 @@ snd_wavefront_midi_suspend(snd_wavefront_card_t *card)
 {
 	snd_wavefront_midi_t *midi = &card->wavefront.midi;
 
-	if (!midi->istimer)
-		return;
-
+	scoped_guard(spinlock_irqsave, &midi->virtual)
+		midi->suspended = true;
 	timer_delete_sync(&midi->timer);
-
-	guard(spinlock_irqsave)(&midi->virtual);
-	midi->istimer = 0;
 }
 
 void
@@ -463,27 +478,14 @@ snd_wavefront_midi_resume(snd_wavefront_card_t *card)
 
 {
 	snd_wavefront_midi_t *midi = &card->wavefront.midi;
-	int istimer = 0;
-	bool pending_output = false;
-
-	midi->timer_card = card;
 
 	scoped_guard(spinlock_irqsave, &midi->virtual) {
-		if (midi->mode[internal_mpu] & MPU401_MODE_OUTPUT_TRIGGER)
-			istimer++;
-		if (midi->mode[external_mpu] & MPU401_MODE_OUTPUT_TRIGGER)
-			istimer++;
-		if (!istimer)
+		midi->suspended = false;
+		if (!snd_wavefront_midi_output_active(midi))
 			return;
-
-		midi->istimer = istimer;
-		timer_setup(&midi->timer, snd_wavefront_midi_output_timer, 0);
 		mod_timer(&midi->timer, 1 + jiffies);
-		pending_output = true;
 	}
-
-	if (pending_output)
-		snd_wavefront_midi_output_write(card);
+	snd_wavefront_midi_output_write(card);
 }
 
 int
@@ -497,7 +499,6 @@ snd_wavefront_midi_start (snd_wavefront_card_t *card)
 
 	dev = &card->wavefront;
 	midi = &dev->midi;
-	midi->timer_card = card;
 
 	/* The ICS2115 MPU-401 interface doesn't do anything
 	   until its set into UART mode.

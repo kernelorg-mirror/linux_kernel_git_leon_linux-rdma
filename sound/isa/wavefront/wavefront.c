@@ -341,6 +341,10 @@ snd_wavefront_probe (struct snd_card *card, int dev)
 	struct snd_hwdep *fx_processor;
 	int hw_dev = 0, midi_dev = 0, err;
 
+	err = snd_wavefront_midi_init(card);
+	if (err < 0)
+		return err;
+
 	/* --------- PCM --------------- */
 
 	err = snd_wss_create(card, cs4232_pcm_port[dev], -1,
