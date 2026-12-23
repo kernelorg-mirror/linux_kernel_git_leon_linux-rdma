@@ -1762,7 +1762,6 @@ static int snd_card_miro_pnp(struct snd_miro *chip,
 		err = pnp_activate_dev(devmpu);
 		if (err < 0) {
 			dev_err(chip->card->dev, "MPU401 pnp configure failure\n");
-			mpu_port = -1;
 			return err;
 		}
 		mpu_port = pnp_port_start(devmpu, 0);

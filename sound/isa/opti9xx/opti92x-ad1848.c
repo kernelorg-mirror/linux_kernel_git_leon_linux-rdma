@@ -130,6 +130,7 @@ struct snd_opti9xx {
 #ifdef CONFIG_PNP
 static int snd_opti9xx_pnp_is_probed;
 static bool pnp_registered __ro_after_init;
+static bool pnp_mpu_enabled __ro_after_init;
 
 static const struct pnp_card_device_id snd_opti9xx_pnpids[] = {
 #ifndef OPTi93X
@@ -733,12 +734,10 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 		return PTR_ERR(devmc);
 #endif
 
-	if (mpu_port > 0) {
+	if (pnp_mpu_enabled) {
 		devmpu = pnp_request_card_device_err(card, pid->devs[1].id, NULL);
 		if (PTR_ERR(devmpu) == -EPROBE_DEFER)
 			return -EPROBE_DEFER;
-	} else {
-		mpu_irq = -1;
 	}
 
 	err = pnp_activate_dev(pdev);
@@ -775,11 +774,15 @@ static int snd_card_opti9xx_pnp(struct snd_opti9xx *chip,
 	dma2 = pnp_dma(pdev, 1);
 #endif	/* CS4231 || OPTi93X */
 
-	if (!IS_ERR_OR_NULL(devmpu)) {
+	mpu_irq = -1;
+	if (!devmpu)
+		return pid->driver_data;
+
+	mpu_port = -1;
+	if (!IS_ERR(devmpu)) {
 		err = pnp_activate_dev(devmpu);
 		if (err < 0) {
 			dev_err(chip->card->dev, "MPU401 pnp configure failure\n");
-			mpu_port = -1;
 		} else {
 			mpu_port = pnp_port_start(devmpu, 0);
 			mpu_irq = pnp_irq(devmpu, 0);
@@ -1144,6 +1147,7 @@ static struct pnp_card_driver opti9xx_pnpc_driver = {
 static int __init alsa_card_opti9xx_init(void)
 {
 #ifdef CONFIG_PNP
+	pnp_mpu_enabled = mpu_port > 0;
 	if (isapnp && !pnp_register_card_driver(&opti9xx_pnpc_driver)) {
 		if (pnp_card_driver_active(&opti9xx_pnpc_driver)) {
 			pnp_registered = true;
