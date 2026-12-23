@@ -232,6 +232,7 @@ static struct isa_driver snd_es1688_driver = {
 static int pnp_slot __ro_after_init = -1;
 static bool pnp_registered __ro_after_init;
 static bool isa_registered __ro_after_init;
+static bool pnp_auto_fm __ro_after_init;
 static bool snd_es968_pnp_is_probed;
 
 static int snd_card_es968_pnp(struct snd_card *card, unsigned int n,
@@ -252,6 +253,8 @@ static int snd_card_es968_pnp(struct snd_card *card, unsigned int n,
 		return error;
 	}
 	port[n] = pnp_port_start(pdev, 0);
+	if (pnp_auto_fm)
+		fm_port[n] = port[n];
 	dma8[n] = pnp_dma(pdev, 0);
 	irq[n] = pnp_irq(pdev, 0);
 
@@ -334,10 +337,12 @@ static int __init alsa_card_es1688_init(void)
 	for (i = 0; i < SNDRV_CARDS; i++) {
 		if (!enable[i])
 			continue;
-		if (!isapnp[i])
+		if (!isapnp[i]) {
 			use_isa = true;
-		else if (pnp_slot < 0)
+		} else if (pnp_slot < 0) {
 			pnp_slot = i;
+			pnp_auto_fm = fm_port[i] == SNDRV_AUTO_PORT;
+		}
 	}
 	if (pnp_slot >= 0 && !pnp_register_card_driver(&es968_pnpc_driver)) {
 		pnp_registered = pnp_card_driver_active(&es968_pnpc_driver);
