@@ -231,7 +231,7 @@ static int snd_wavefront_midi_input_open(struct snd_rawmidi_substream *substream
 	if (!midi)
 	        return -EIO;
 
-	guard(spinlock_irqsave)(&midi->open);
+	guard(spinlock_irqsave)(&midi->virtual);
 	midi->mode[mpu] |= MPU401_MODE_INPUT;
 	midi->substream_input[mpu] = substream;
 
@@ -254,7 +254,7 @@ static int snd_wavefront_midi_output_open(struct snd_rawmidi_substream *substrea
 	if (!midi)
 	        return -EIO;
 
-	guard(spinlock_irqsave)(&midi->open);
+	guard(spinlock_irqsave)(&midi->virtual);
 	midi->mode[mpu] |= MPU401_MODE_OUTPUT;
 	midi->substream_output[mpu] = substream;
 
@@ -277,7 +277,7 @@ static int snd_wavefront_midi_input_close(struct snd_rawmidi_substream *substrea
 	if (!midi)
 	        return -EIO;
 
-	guard(spinlock_irqsave)(&midi->open);
+	guard(spinlock_irqsave)(&midi->virtual);
 	midi->substream_input[mpu] = NULL;
 	midi->mode[mpu] &= ~MPU401_MODE_INPUT;
 
@@ -300,7 +300,7 @@ static int snd_wavefront_midi_output_close(struct snd_rawmidi_substream *substre
 	if (!midi)
 	        return -EIO;
 
-	guard(spinlock_irqsave)(&midi->open);
+	guard(spinlock_irqsave)(&midi->virtual);
 	midi->substream_output[mpu] = NULL;
 	midi->mode[mpu] &= ~MPU401_MODE_OUTPUT;
 	return 0;
@@ -385,8 +385,7 @@ snd_wavefront_midi_interrupt (snd_wavefront_card_t *card)
 
 {
 	snd_wavefront_midi_t *midi;
-	static struct snd_rawmidi_substream *substream = NULL;
-	static int mpu = external_mpu; 
+	struct snd_rawmidi_substream *substream;
 	int max = 128;
 	unsigned char byte;
 
@@ -403,26 +402,15 @@ snd_wavefront_midi_interrupt (snd_wavefront_card_t *card)
 			if (input_avail(midi)) {
 				byte = read_data(midi);
 
-				if (midi->isvirtual) {
-					if (byte == WF_EXTERNAL_SWITCH) {
-						substream = midi->substream_input[external_mpu];
-						mpu = external_mpu;
-					} else if (byte == WF_INTERNAL_SWITCH) {
-						substream = midi->substream_output[internal_mpu];
-						mpu = internal_mpu;
-					} /* else just leave it as it is */
-				} else {
-					substream = midi->substream_input[internal_mpu];
-					mpu = internal_mpu;
-				}
+				if (!midi->isvirtual || byte == WF_INTERNAL_SWITCH)
+					midi->input_mpu = internal_mpu;
+				else if (byte == WF_EXTERNAL_SWITCH)
+					midi->input_mpu = external_mpu;
 
-				if (substream == NULL) {
-					continue;
-				}
-
-				if (midi->mode[mpu] & MPU401_MODE_INPUT_TRIGGER) {
+				substream = midi->substream_input[midi->input_mpu];
+				if (substream && (midi->mode[midi->input_mpu] &
+						  MPU401_MODE_INPUT_TRIGGER))
 					snd_rawmidi_receive(substream, &byte, 1);
-				}
 			} else {
 				break;
 			}
@@ -441,7 +429,6 @@ snd_wavefront_midi_enable_virtual (snd_wavefront_card_t *card)
 	spin_lock_irqsave (&card->wavefront.midi.virtual, flags);
 	card->wavefront.midi.isvirtual = 1;
 	card->wavefront.midi.output_mpu = internal_mpu;
-	card->wavefront.midi.input_mpu = internal_mpu;
 	spin_unlock_irqrestore (&card->wavefront.midi.virtual, flags);
 }
 
@@ -453,6 +440,7 @@ snd_wavefront_midi_disable_virtual (snd_wavefront_card_t *card)
 	// snd_wavefront_midi_input_close (card->ics2115_external_rmidi);
 	// snd_wavefront_midi_output_close (card->ics2115_external_rmidi);
 	card->wavefront.midi.isvirtual = 0;
+	card->wavefront.midi.input_mpu = internal_mpu;
 }
 
 void
