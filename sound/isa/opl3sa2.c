@@ -194,6 +194,11 @@ static void snd_opl3sa2_write(struct snd_opl3sa2 *chip, unsigned char reg, unsig
 	__snd_opl3sa2_write(chip, reg, value);
 }
 
+static void snd_opl3sa2_disable_irq_routing(void *data)
+{
+	snd_opl3sa2_write(data, OPL3SA2_IRQ_CONFIG, 0);
+}
+
 static int snd_opl3sa2_detect(struct snd_card *card)
 {
 	struct snd_opl3sa2 *chip = card->private_data;
@@ -255,7 +260,7 @@ static int snd_opl3sa2_detect(struct snd_card *card)
 		/* default for opl3sa2 versions */
 		snd_opl3sa2_write(chip, OPL3SA2_SYS_CTRL, 0x00);
 	}
-	snd_opl3sa2_write(chip, OPL3SA2_IRQ_CONFIG, 0x0d);	/* Interrupt Channel Configuration - IRQ A = OPL3 + MPU + WSS */
+	snd_opl3sa2_disable_irq_routing(chip);
 	if (chip->single_dma) {
 		snd_opl3sa2_write(chip, OPL3SA2_DMA_CONFIG, 0x03);	/* DMA Configuration - DMA A = WSS-R + WSS-P */
 	} else {
@@ -633,7 +638,7 @@ static int snd_opl3sa2_probe(struct snd_card *card, int dev)
 	err = snd_opl3sa2_detect(card);
 	if (err < 0)
 		return err;
-	err = devm_request_irq(card->dev, xirq, snd_opl3sa2_interrupt, 0,
+	err = devm_request_irq(&card->card_dev, xirq, snd_opl3sa2_interrupt, 0,
 			       "OPL3-SA2", card);
 	if (err) {
 		dev_err(card->dev, "can't grab IRQ %d\n", xirq);
@@ -688,6 +693,12 @@ static int snd_opl3sa2_probe(struct snd_card *card, int dev)
 	if (xdma2 >= 0)
 		sprintf(card->longname + strlen(card->longname), "&%d", xdma2);
 
+	err = devm_add_action(&card->card_dev, snd_opl3sa2_disable_irq_routing,
+			      chip);
+	if (err)
+		return err;
+	/* Route OPL3, MPU and WSS interrupts to IRQ A. */
+	snd_opl3sa2_write(chip, OPL3SA2_IRQ_CONFIG, 0x0d);
 	return snd_card_register(card);
 }
 
@@ -697,7 +708,7 @@ static int snd_opl3sa2_pnp_detect(struct pnp_dev *pdev,
 {
 	static int dev;
 	int err;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 
 	if (pnp_device_is_isapnp(pdev))
 		return -ENOENT;	/* we have another procedure - card */
@@ -717,9 +728,14 @@ static int snd_opl3sa2_pnp_detect(struct pnp_dev *pdev,
 	err = snd_opl3sa2_probe(card, dev);
 	if (err < 0)
 		return err;
-	pnp_set_drvdata(pdev, card);
+	pnp_set_drvdata(pdev, no_free_ptr(card));
 	dev++;
 	return 0;
+}
+
+static void snd_opl3sa2_pnp_remove(struct pnp_dev *pdev)
+{
+	snd_card_disconnect(pnp_get_drvdata(pdev));
 }
 
 #ifdef CONFIG_PM
@@ -737,6 +753,7 @@ static struct pnp_driver opl3sa2_pnp_driver = {
 	.name = "snd-opl3sa2-pnpbios",
 	.id_table = snd_opl3sa2_pnpbiosids,
 	.probe = snd_opl3sa2_pnp_detect,
+	.remove = snd_opl3sa2_pnp_remove,
 #ifdef CONFIG_PM
 	.suspend = snd_opl3sa2_pnp_suspend,
 	.resume = snd_opl3sa2_pnp_resume,
@@ -749,7 +766,7 @@ static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 	static int dev;
 	struct pnp_dev *pdev;
 	int err;
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 
 	pdev = pnp_request_card_device(pcard, id->devs[0].id, NULL);
 	if (pdev == NULL) {
@@ -773,9 +790,14 @@ static int snd_opl3sa2_pnp_cdetect(struct pnp_card_link *pcard,
 	err = snd_opl3sa2_probe(card, dev);
 	if (err < 0)
 		return err;
-	pnp_set_card_drvdata(pcard, card);
+	pnp_set_card_drvdata(pcard, no_free_ptr(card));
 	dev++;
 	return 0;
+}
+
+static void snd_opl3sa2_pnp_cremove(struct pnp_card_link *pcard)
+{
+	snd_card_disconnect(pnp_get_card_drvdata(pcard));
 }
 
 #ifdef CONFIG_PM
@@ -794,6 +816,7 @@ static struct pnp_card_driver opl3sa2_pnpc_driver = {
 	.name = "snd-opl3sa2-cpnp",
 	.id_table = snd_opl3sa2_pnpids,
 	.probe = snd_opl3sa2_pnp_cdetect,
+	.remove = snd_opl3sa2_pnp_cremove,
 #ifdef CONFIG_PM
 	.suspend = snd_opl3sa2_pnp_csuspend,
 	.resume = snd_opl3sa2_pnp_cresume,
@@ -832,7 +855,7 @@ static int snd_opl3sa2_isa_match(struct device *pdev,
 static int snd_opl3sa2_isa_probe(struct device *pdev,
 				 unsigned int dev)
 {
-	struct snd_card *card;
+	struct snd_card *card __free(snd_card_free) = NULL;
 	int err;
 
 	err = snd_opl3sa2_card_new(pdev, dev, &card);
@@ -841,7 +864,7 @@ static int snd_opl3sa2_isa_probe(struct device *pdev,
 	err = snd_opl3sa2_probe(card, dev);
 	if (err < 0)
 		return err;
-	dev_set_drvdata(pdev, card);
+	dev_set_drvdata(pdev, no_free_ptr(card));
 	return 0;
 }
 
