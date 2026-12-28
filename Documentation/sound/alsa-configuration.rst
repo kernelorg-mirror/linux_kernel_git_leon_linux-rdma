@@ -2088,14 +2088,6 @@ Module snd-wavefront
 
 Module for Turtle Beach Maui, Tropez and Tropez+ sound cards.
 
-use_cs4232_midi
-    Use CS4232 MPU-401 interface
-    (inaccessibly located inside your computer)
-isapnp
-    ISA PnP detection - 0 = disable, 1 = enable (default)
-
-with isapnp=0, the following options are available:
-
 cs4232_pcm_port
     Port # for CS4232 PCM interface.
 cs4232_pcm_irq
@@ -2157,7 +2149,9 @@ ramcheck_time
 osrun_time
     How many seconds to wait for the ICS2115 OS (default:10)
 
-This module supports multiple cards and ISA PnP.
+This module supports multiple cards. It does not probe for cards, so
+``cs4232_pcm_port``, ``cs4232_pcm_irq``, ``dma1``, ``dma2``,
+``ics2115_port`` and ``ics2115_irq`` must be set.
 
 Note: the firmware file ``wavefront.os`` was located in the earlier
 version in /etc.  Now it's loaded via firmware loader, and

@@ -10,7 +10,6 @@
 #include <linux/interrupt.h>
 #include <linux/err.h>
 #include <linux/isa.h>
-#include <linux/pnp.h>
 #include <linux/module.h>
 #include <sound/core.h>
 #include <sound/initval.h>
@@ -25,19 +24,15 @@ MODULE_LICENSE("GPL");
 static int index[SNDRV_CARDS] = SNDRV_DEFAULT_IDX;	    /* Index 0-MAX */
 static char *id[SNDRV_CARDS] = SNDRV_DEFAULT_STR;	    /* ID for this card */
 static bool enable[SNDRV_CARDS] = SNDRV_DEFAULT_ENABLE;	    /* Enable this card */
-#ifdef CONFIG_PNP
-static bool isapnp[SNDRV_CARDS] = {[0 ... (SNDRV_CARDS - 1)] = 1};
-#endif
-static long cs4232_pcm_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;	/* PnP setup */
+static long cs4232_pcm_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;
 static int cs4232_pcm_irq[SNDRV_CARDS] = SNDRV_DEFAULT_IRQ; /* 5,7,9,11,12,15 */
-static long cs4232_mpu_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT; /* PnP setup */
+static long cs4232_mpu_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;
 static int cs4232_mpu_irq[SNDRV_CARDS] = SNDRV_DEFAULT_IRQ; /* 9,11,12,15 */
-static long ics2115_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT; /* PnP setup */
+static long ics2115_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;
 static int ics2115_irq[SNDRV_CARDS] = SNDRV_DEFAULT_IRQ;    /* 2,9,11,12,15 */
-static long fm_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;	    /* PnP setup */
+static long fm_port[SNDRV_CARDS] = SNDRV_DEFAULT_PORT;
 static int dma1[SNDRV_CARDS] = SNDRV_DEFAULT_DMA;	    /* 0,1,3,5,6,7 */
 static int dma2[SNDRV_CARDS] = SNDRV_DEFAULT_DMA;	    /* 0,1,3,5,6,7 */
-static bool use_cs4232_midi[SNDRV_CARDS];
 
 module_param_array(index, int, NULL, 0444);
 MODULE_PARM_DESC(index, "Index value for WaveFront soundcard.");
@@ -45,10 +40,6 @@ module_param_array(id, charp, NULL, 0444);
 MODULE_PARM_DESC(id, "ID string for WaveFront soundcard.");
 module_param_array(enable, bool, NULL, 0444);
 MODULE_PARM_DESC(enable, "Enable WaveFront soundcard.");
-#ifdef CONFIG_PNP
-module_param_array(isapnp, bool, NULL, 0444);
-MODULE_PARM_DESC(isapnp, "ISA PnP detection for WaveFront soundcards.");
-#endif
 module_param_hw_array(cs4232_pcm_port, long, ioport, NULL, 0444);
 MODULE_PARM_DESC(cs4232_pcm_port, "Port # for CS4232 PCM interface.");
 module_param_hw_array(cs4232_pcm_irq, int, irq, NULL, 0444);
@@ -67,139 +58,6 @@ module_param_hw_array(ics2115_port, long, ioport, NULL, 0444);
 MODULE_PARM_DESC(ics2115_port, "Port # for ICS2115.");
 module_param_hw_array(fm_port, long, ioport, NULL, 0444);
 MODULE_PARM_DESC(fm_port, "FM port #.");
-module_param_array(use_cs4232_midi, bool, NULL, 0444);
-MODULE_PARM_DESC(use_cs4232_midi, "Use CS4232 MPU-401 interface (inaccessibly located inside your computer)");
-
-#ifdef CONFIG_PNP
-static int isa_registered __ro_after_init;
-static int pnp_registered __ro_after_init;
-
-static const struct pnp_card_device_id snd_wavefront_pnpids[] = {
-	/* Tropez */
-	{ .id = "CSC7532", .devs = { { "CSC0000" }, { "CSC0010" }, { "PnPb006" }, { "CSC0004" } } },
-	/* Tropez+ */
-	{ .id = "CSC7632", .devs = { { "CSC0000" }, { "CSC0010" }, { "PnPb006" }, { "CSC0004" } } },
-	{ .id = "" }
-};
-
-MODULE_DEVICE_TABLE(pnp_card, snd_wavefront_pnpids);
-
-static int
-snd_wavefront_pnp (int dev, snd_wavefront_card_t *acard, struct pnp_card_link *card,
-		   const struct pnp_card_device_id *id)
-{
-	struct pnp_dev *pdev;
-	int err;
-
-	/* Check for each logical device. */
-
-	/* CS4232 chip (aka "windows sound system") is logical device 0 */
-
-	acard->wss = pnp_request_card_device(card, id->devs[0].id, NULL);
-	if (acard->wss == NULL)
-		return -EBUSY;
-
-	/* there is a game port at logical device 1, but we ignore it completely */
-
-	/* the control interface is logical device 2, but we ignore it
-	   completely. in fact, nobody even seems to know what it
-	   does.
-	*/
-
-	/* Only configure the CS4232 MIDI interface if its been
-	   specifically requested. It is logical device 3.
-	*/
-
-	if (use_cs4232_midi[dev]) {
-		acard->mpu = pnp_request_card_device(card, id->devs[2].id, NULL);
-		if (acard->mpu == NULL)
-			return -EBUSY;
-	}
-
-	/* The ICS2115 synth is logical device 4 */
-
-	acard->synth = pnp_request_card_device(card, id->devs[3].id, NULL);
-	if (acard->synth == NULL)
-		return -EBUSY;
-
-	/* PCM/FM initialization */
-
-	pdev = acard->wss;
-
-	/* An interesting note from the Tropez+ FAQ:
-
-	   Q. [Ports] Why is the base address of the WSS I/O ports off by 4?
-
-	   A. WSS I/O requires a block of 8 I/O addresses ("ports"). Of these, the first
-	   4 are used to identify and configure the board. With the advent of PnP,
-	   these first 4 addresses have become obsolete, and software applications
-	   only use the last 4 addresses to control the codec chip. Therefore, the
-	   base address setting "skips past" the 4 unused addresses.
-
-	*/
-
-	err = pnp_activate_dev(pdev);
-	if (err < 0) {
-		dev_err(&pdev->dev, "PnP WSS pnp configure failure\n");
-		return err;
-	}
-
-	cs4232_pcm_port[dev] = pnp_port_start(pdev, 0);
-	fm_port[dev] = pnp_port_start(pdev, 1);
-	dma1[dev] = pnp_dma(pdev, 0);
-	dma2[dev] = pnp_dma(pdev, 1);
-	cs4232_pcm_irq[dev] = pnp_irq(pdev, 0);
-
-	/* Synth initialization */
-
-	pdev = acard->synth;
-	
-	err = pnp_activate_dev(pdev);
-	if (err < 0) {
-		dev_err(&pdev->dev, "PnP ICS2115 pnp configure failure\n");
-		return err;
-	}
-
-	ics2115_port[dev] = pnp_port_start(pdev, 0);
-	ics2115_irq[dev] = pnp_irq(pdev, 0);
-
-	/* CS4232 MPU initialization. Configure this only if
-	   explicitly requested, since its physically inaccessible and
-	   consumes another IRQ.
-	*/
-
-	if (use_cs4232_midi[dev]) {
-
-		pdev = acard->mpu;
-
-		err = pnp_activate_dev(pdev);
-		if (err < 0) {
-			dev_err(&pdev->dev, "PnP MPU401 pnp configure failure\n");
-			cs4232_mpu_port[dev] = SNDRV_AUTO_PORT;
-		} else {
-			cs4232_mpu_port[dev] = pnp_port_start(pdev, 0);
-			cs4232_mpu_irq[dev] = pnp_irq(pdev, 0);
-		}
-
-		dev_info(&pdev->dev, "CS4232 MPU: port=0x%lx, irq=%i\n",
-			 cs4232_mpu_port[dev],
-			 cs4232_mpu_irq[dev]);
-	}
-
-	dev_dbg(&pdev->dev,
-		"CS4232: pcm port=0x%lx, fm port=0x%lx, dma1=%i, dma2=%i, irq=%i\nICS2115: port=0x%lx, irq=%i\n",
-		cs4232_pcm_port[dev],
-		fm_port[dev],
-		dma1[dev],
-		dma2[dev],
-		cs4232_pcm_irq[dev],
-		ics2115_port[dev],
-		ics2115_irq[dev]);
-	
-	return 0;
-}
-
-#endif /* CONFIG_PNP */
 
 static irqreturn_t snd_wavefront_ics2115_interrupt(int irq, void *dev_id)
 {
@@ -523,10 +381,6 @@ static int snd_wavefront_isa_match(struct device *pdev,
 {
 	if (!enable[dev])
 		return 0;
-#ifdef CONFIG_PNP
-	if (isapnp[dev])
-		return 0;
-#endif
 	if (cs4232_pcm_port[dev] == SNDRV_AUTO_PORT) {
 		dev_err(pdev, "specify CS4232 port\n");
 		return 0;
@@ -605,96 +459,4 @@ static struct isa_driver snd_wavefront_driver = {
 	},
 };
 
-
-#ifdef CONFIG_PNP
-static int snd_wavefront_pnp_detect(struct pnp_card_link *pcard,
-				    const struct pnp_card_device_id *pid)
-{
-	static int dev;
-	struct snd_card *card;
-	int res;
-
-	for ( ; dev < SNDRV_CARDS; dev++) {
-		if (enable[dev] && isapnp[dev])
-			break;
-	}
-	if (dev >= SNDRV_CARDS)
-		return -ENODEV;
-
-	res = snd_wavefront_card_new(&pcard->card->dev, dev, &card);
-	if (res < 0)
-		return res;
-
-	if (snd_wavefront_pnp (dev, card->private_data, pcard, pid) < 0) {
-		if (cs4232_pcm_port[dev] == SNDRV_AUTO_PORT) {
-			dev_err(card->dev, "isapnp detection failed\n");
-			return -ENODEV;
-		}
-	}
-
-	res = snd_wavefront_probe(card, dev);
-	if (res < 0)
-		return res;
-
-	pnp_set_card_drvdata(pcard, card);
-	dev++;
-	return 0;
-}
-
-#ifdef CONFIG_PM
-static int snd_wavefront_pnpc_suspend(struct pnp_card_link *pcard,
-				      pm_message_t state)
-{
-	return snd_wavefront_suspend(pnp_get_card_drvdata(pcard));
-}
-
-static int snd_wavefront_pnpc_resume(struct pnp_card_link *pcard)
-{
-	return snd_wavefront_resume(pnp_get_card_drvdata(pcard));
-}
-#endif
-
-static struct pnp_card_driver wavefront_pnpc_driver = {
-	.flags		= PNP_DRIVER_RES_DISABLE,
-	.name		= "wavefront",
-	.id_table	= snd_wavefront_pnpids,
-	.probe		= snd_wavefront_pnp_detect,
-#ifdef CONFIG_PM
-	.suspend	= snd_wavefront_pnpc_suspend,
-	.resume		= snd_wavefront_pnpc_resume,
-#endif
-};
-
-#endif /* CONFIG_PNP */
-
-static int __init alsa_card_wavefront_init(void)
-{
-	int err;
-
-	err = isa_register_driver(&snd_wavefront_driver, SNDRV_CARDS);
-#ifdef CONFIG_PNP
-	if (!err)
-		isa_registered = 1;
-
-	err = pnp_register_card_driver(&wavefront_pnpc_driver);
-	if (!err)
-		pnp_registered = 1;
-
-	if (isa_registered)
-		err = 0;
-#endif
-	return err;
-}
-
-static void __exit alsa_card_wavefront_exit(void)
-{
-#ifdef CONFIG_PNP
-	if (pnp_registered)
-		pnp_unregister_card_driver(&wavefront_pnpc_driver);
-	if (isa_registered)
-#endif
-		isa_unregister_driver(&snd_wavefront_driver);
-}
-
-module_init(alsa_card_wavefront_init)
-module_exit(alsa_card_wavefront_exit)
+module_isa_driver(snd_wavefront_driver, SNDRV_CARDS);
